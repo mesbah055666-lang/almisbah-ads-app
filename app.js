@@ -13,6 +13,13 @@ const STATUS = { new: ['جديد', ''], making: ['يتجهّز', 'warn'], ready:
 const ACTION_AR = { push_setup: 'تجهيز الإشعارات', push_test: 'إشعار تجربة', oauth: 'إكمال الربط', sync: 'تحديث المنتجات من سلة', add_url: 'إعلان من رابط', make: 'صنع الإعلان', redo: 'إعادة الإعلان', make_product: 'صنع إعلان لمنتج',
   prepare: 'تجهيز إعلان الموعد', publish: 'النشر على سناب', remind: 'تذكير', expire: 'موعد فائت', tick: 'فحص المواعيد', check: 'فحص المواعيد' };
 
+// ------------------------------------------------------------------ Android app bridge (when running inside the APK)
+const NATIVE = () => !!(window.MisbahNative && window.MisbahNative.postMessage);
+const native = m => { if (NATIVE()) window.MisbahNative.postMessage(JSON.stringify(m)); };
+let cfgSent = false;
+function sendCfg() { if (NATIVE() && cfg.token && !cfgSent) { native({ type: 'cfg', owner: cfg.owner, repo: cfg.repo, token: cfg.token }); cfgSent = true; } }
+function checkSoon() { if (NATIVE()) [90, 180, 300].forEach(s => setTimeout(() => native({ type: 'check' }), s * 1000)); }
+
 // ------------------------------------------------------------------ small helpers
 function toast(msg, err) {
   $$('.toast').forEach(x => x.remove());
@@ -63,7 +70,7 @@ async function putJSON(path, obj, msg) {
 async function updJSON(path, fn, dflt = {}) { const cur = await getJSON(path, dflt); const nw = fn(cur) || cur; await putJSON(path, nw); return nw; }
 async function dispatch(action, id = '', arg = '') {
   await gh(`${repoPath()}/actions/workflows/${WF}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { action, id: String(id), arg: String(arg) } }) });
-  localStorage.setItem('misbah_kick', Date.now()); setTimeout(watchJobs, 4000);
+  localStorage.setItem('misbah_kick', Date.now()); setTimeout(watchJobs, 4000); checkSoon();
 }
 const VID = {};
 async function videoURL(aid) {
@@ -153,7 +160,7 @@ async function homePage() {
   if (!slots.length) html += '<div class="card"><b>ما فيه مواعيد نشر</b><a class="btn" href="#settings">حدّد المواعيد</a></div>';
   html += `<div class="card"><div class="row"><div class="grow"><b>${num(pub)}</b> <span class="mut">منتج انعلن عنه</span></div><div><b>${num((q.items || []).length)}</b> <span class="mut">في القائمة</span></div></div>
     ${(s.categories || []).length ? '' : '<div class="mut">ما اخترت تصنيفات للإعلان. </div><a class="btn sec" href="#products">اختر التصنيفات</a>'}</div>`;
-  if (pushOK() && localStorage.getItem('misbah_push') === null) html += `<a class="card" href="#settings" style="flex-direction:row;align-items:center"><b class="grow">🔔 فعّل الإشعارات عشان يوصلك كل إعلان جاهز</b><span class="chip">فعّل</span></a>`;
+  if (!NATIVE() && pushOK() && localStorage.getItem('misbah_push') === null) html += `<a class="card" href="#settings" style="flex-direction:row;align-items:center"><b class="grow">🔔 فعّل الإشعارات عشان يوصلك كل إعلان جاهز</b><span class="chip">فعّل</span></a>`;
   paint(html, 'home'); watchJobs();
   $$('[data-prep]').forEach(b => b.onclick = async () => { b.disabled = true; try { await dispatch('prepare', b.dataset.prep); toast('بدأ يجهّز الإعلان. يجيك إشعار أول ما يخلص'); } catch (e) { toast(e.message, 1); b.disabled = false; } });
   $$('[data-ok]').forEach(b => b.onclick = () => approve(b.dataset.ok, true));
@@ -184,6 +191,7 @@ async function adPage(aid) {
   const canVid = ['ready', 'approved', 'published', 'failed', 'skipped', 'publishing'].includes(m.status) && m.total;
   paint(hero(m.product.name.slice(0, 60), `${chip(m.status)} ${m.slot ? ' · موعده ' + esc(m.slot) : ''}`) + `<div id="jobs"></div>
    ${canVid ? '<video class="vid" id="v" controls playsinline poster=""></video>' : m.status === 'making' ? '<div class="busy"><div class="spin"></div><b>يتجهّز الإعلان…</b></div>' : ''}
+   ${canVid ? '<button class="btn sec" id="savevid">⬇︎ احفظ الفيديو في الجوال</button>' : ''}
    ${m.error ? `<div class="card" style="border-color:var(--bad)"><b style="color:var(--bad)">صار خطأ</b><div class="mut">${esc(m.error)}</div></div>` : ''}
    <div class="card">
     ${m.status === 'ready' ? '<button class="btn ok" id="ok">موافق، انشره في موعده</button>' : ''}
@@ -199,6 +207,16 @@ async function adPage(aid) {
   if (canVid) videoURL(aid).then(u => { if (u && $('#v')) $('#v').src = u; });
   const on = (id, fn) => { const b = $('#' + id); if (b) b.onclick = fn; };
   on('ok', () => approve(aid, true)); on('unok', () => approve(aid, false));
+  on('savevid', async () => {
+    const u = await videoURL(aid); if (!u) return toast('الفيديو ما تحمّل', 1);
+    const name = (m.product.name || 'ad').replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 40) + '.mp4';
+    if (NATIVE()) {
+      toast('يحفظ في المعرض…');
+      const b = new Uint8Array(await (await fetch(u)).arrayBuffer()); let s = '';
+      for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+      native({ type: 'save', name, data: btoa(s) });
+    } else { const a = document.createElement('a'); a.href = u; a.download = name; a.click(); }
+  });
   on('savecap', async () => { const c = $('#cap').value.trim(); await updJSON(`ads/${aid}/meta.json`, x => { x.caption = c; }); toast('انحفظ'); });
   on('redo', async () => {
     const r = await sheet('<b style="font-size:17px">وش تبي يتغيّر؟</b><textarea placeholder="مثلاً: ركّز على إنه مناسب للأطفال، وخلّ البداية أقوى"></textarea><div class="btns"><button class="btn sec" data-v="no">إلغاء</button><button class="btn" data-v="yes">أعد الإعلان</button></div>');
@@ -312,7 +330,7 @@ async function settingsPage() {
     location.href = (prov === 'salla' ? 'https://accounts.salla.sa/oauth2/auth?' : 'https://accounts.snapchat.com/login/oauth2/authorize?') + q;
   };
   $('#c_salla').onclick = () => connect('salla'); $('#c_snap').onclick = () => connect('snap');
-  $('#out').onclick = async () => { if (await ask('تطلع من التطبيق في هذا الجوال؟', 'اطلع')) { localStorage.removeItem('misbah_cfg'); cfg = {}; location.hash = '#setup'; route(); } };
+  $('#out').onclick = async () => { if (await ask('تطلع من التطبيق في هذا الجوال؟', 'اطلع')) { localStorage.removeItem('misbah_cfg'); native({ type: 'logout' }); cfgSent = false; cfg = {}; location.hash = '#setup'; route(); } };
   $('#save').onclick = async () => {
     if (!times.length) return toast('أضف موعد نشر واحد على الأقل', 1);
     const b = $('#save'); b.disabled = true;
@@ -347,6 +365,19 @@ async function pushState() {
 }
 async function pushCard() {
   const box = $('#pushcard'); if (!box) return;
+  if (NATIVE()) {                                   // inside the Android app: native notifications, checked every 15 minutes
+    window.misbahNotif = st => {
+      box.innerHTML = `<div class="row"><b class="grow">إشعارات التطبيق</b>${st === 'on' ? '<span class="chip ok">مفعّلة</span>' : st === 'denied' ? '<span class="chip bad">مرفوضة</span>' : '<span class="chip warn">غير مفعّلة</span>'}</div>
+        <div class="mut small">التطبيق يشيّك على الإشعارات الجديدة كل ربع ساعة، وفوراً بعد أي عملية تسويها منه.</div>
+        ${st === 'on' ? '<button class="btn sec" id="ptest">أرسل إشعار تجربة</button>' : '<button class="btn" id="pon">اسمح بالإشعارات</button>'}
+        ${st === 'denied' ? '<div class="mut">لو ما طلع لك سؤال: إعدادات الجوال ← التطبيقات ← المصباح إعلانات ← الإشعارات ← سماح.</div>' : ''}`;
+      const b1 = $('#pon'), b2 = $('#ptest');
+      if (b1) b1.onclick = () => native({ type: 'notif' });
+      if (b2) b2.onclick = async () => { await dispatch('push_test'); toast('يوصلك خلال دقيقتين إلى خمس'); };
+    };
+    native({ type: 'notif_state' });
+    return;
+  }
   const [st, pj] = await Promise.all([pushState(), getJSON('push.json', {}).catch(() => ({}))]);
   if (!pj.public_key && !sessionStorage.getItem('misbah_pset')) { sessionStorage.setItem('misbah_pset', 1); dispatch('push_setup').catch(() => {}); }   // first time: make the keys in the background
   const msg = { on: '<span class="chip ok">مفعّلة على هذا الجوال</span>', off: '<span class="chip warn">غير مفعّلة على هذا الجوال</span>', denied: '<span class="chip bad">مرفوضة من إعدادات الجوال</span>', unsupported: '<span class="chip bad">المتصفح ما يدعمها</span>' }[st];
@@ -394,6 +425,7 @@ async function finishConnect() {   // back from Salla / Snapchat with a one-time
 }
 async function route() {
   if (!cfg.token) return setupPage();
+  sendCfg();
   if (location.search.includes('code=')) await finishConnect();
   const [page, id] = (location.hash || '#home').slice(1).split('/');
   try {
