@@ -8,9 +8,11 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = n => Number(n || 0).toLocaleString('ar-SA');
 const DAYS = ['الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد'];
+const TPL = [['impact', 'صدمة', 'حماسي أزرق قوي'], ['studio', 'استوديو', 'فاتح وفخم'], ['neon', 'نيون', 'ليلي متوهج'], ['sale', 'تخفيضات', 'عروض صارخة'], ['magazine', 'مجلة', 'تحريري أنيق'], ['gallery', 'معرض', 'بطاقات تدور']];
+const tplName = k => (TPL.find(x => x[0] === k) || [k, k || '—'])[1];
 const STATUS = { new: ['جديد', ''], making: ['يتجهّز', 'warn'], ready: ['بانتظار موافقتك', 'warn'], approved: ['موافق عليه', 'ok'],
   publishing: ['ينشر الحين', 'warn'], published: ['منشور', 'ok'], failed: ['فشل', 'bad'], skipped: ['فات موعده', 'bad'] };
-const ACTION_AR = { push_setup: 'تجهيز الإشعارات', push_test: 'إشعار تجربة', oauth: 'إكمال الربط', sync: 'تحديث المنتجات من سلة', add_url: 'إعلان من رابط', make: 'صنع الإعلان', redo: 'إعادة الإعلان', make_product: 'صنع إعلان لمنتج',
+const ACTION_AR = { remix: 'تغيير الموسيقى', push_setup: 'تجهيز الإشعارات', push_test: 'إشعار تجربة', oauth: 'إكمال الربط', sync: 'تحديث المنتجات من سلة', add_url: 'إعلان من رابط', make: 'صنع الإعلان', redo: 'إعادة الإعلان', make_product: 'صنع إعلان لمنتج',
   prepare: 'تجهيز إعلان الموعد', publish: 'النشر على سناب', remind: 'تذكير', expire: 'موعد فائت', tick: 'فحص المواعيد', check: 'فحص المواعيد' };
 
 // ------------------------------------------------------------------ Android app bridge (when running inside the APK)
@@ -78,6 +80,24 @@ async function videoURL(aid) {
   const r = await fetch(`${API}${repoPath()}/contents/${aid}/ad.mp4?ref=media`, { headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github.raw' } });
   if (!r.ok) return null;
   return (VID[aid] = URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: 'video/mp4' })));
+}
+
+// ------------------------------------------------------------------ music library (data/music in your repo)
+async function tracks() {
+  const d = await gh(`${repoPath()}/contents/data/music?ref=main&t=${Date.now()}`) || [];
+  return d.filter(x => x.type === 'file' && /\.(mp3|m4a|wav|aac|ogg)$/i.test(x.name));
+}
+async function uploadTrack(file) {
+  if (file.size > 15e6) throw new Error('الملف كبير، خلّه أقل من ١٥ ميجا');
+  const name = file.name.replace(/[^\p{L}\p{N}._ -]/gu, '').replace(/\s+/g, '-').slice(-60) || ('track-' + Date.now() + '.mp3');
+  const b = new Uint8Array(await file.arrayBuffer()); let s = '';
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+  await gh(`${repoPath()}/contents/data/music/${encodeURIComponent(name)}`, { method: 'PUT', body: JSON.stringify({ message: 'app: music ' + name, content: btoa(s), branch: 'main' }) });
+  return name;
+}
+async function trackURL(t) {
+  const r = await fetch(`${API}${repoPath()}/contents/data/music/${encodeURIComponent(t.name)}?ref=main`, { headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github.raw' } });
+  return r.ok ? URL.createObjectURL(await r.blob()) : null;
 }
 
 // ------------------------------------------------------------------ data shortcuts
@@ -199,6 +219,8 @@ async function adPage(aid) {
     <div class="btns">${m.status !== 'published' ? '<button class="btn sec" id="redo">أعده بملاحظة</button><button class="btn" id="now">انشره الحين</button>' : ''}</div>
     ${m.snap ? `<div class="kv"><b>سناب</b><span>${m.snap.spotlight_id ? 'سبوتلايت: ' + esc(m.snap.spotlight_status || 'SUBMITTED') : ''} ${m.snap.story_id ? '· القصة ✓' : ''}</span></div>` : ''}
    </div>
+   ${canVid ? `<div class="card"><b>الموسيقى</b><div class="mut small">القالب: <b>${esc(tplName(m.template))}</b> · الفكرة: ${esc(((m.script || {}).angle) || '—')} · المؤثرات: ${esc({ punchy: 'قوية', soft: 'ناعمة', cinematic: 'سينمائية', retro: 'ريترو' }[m.sfx_pack] || '—')}</div><div class="mut small">الحالية: ${esc({ ai: 'موسيقى AI' }[m.music_used] || (String(m.music_used || '').startsWith('beat') ? 'إيقاع تلقائي (' + String(m.music_used).slice(6) + ')' : m.music_used) || 'بدون')} · المؤثرات: ${m.sfx ? 'موجودة' : 'بدون'}</div>
+     <select id="mus"><option value="">يحمّل المقاطع…</option></select><button class="btn sec" id="remix">غيّر الموسيقى (دقيقة تقريباً)</button></div>` : ''}
    <div class="card"><b>نص المنشور على سناب</b><textarea id="cap" maxlength="160">${esc(m.caption || '')}</textarea><button class="btn sec" id="savecap">احفظ النص</button></div>
    ${vo.hook ? `<div class="card"><b>كلام المعلّق</b>${['hook', 'hero', 'specs', 'price', 'cta'].map(k => vo[k] ? `<div class="vo">${esc(vo[k])}</div>` : '').join('')}<div class="mut small">الصوت: ${esc({ elevenlabs: 'ElevenLabs', lahajati: 'لهجاتي', edge: 'المجاني' }[m.voice] || m.voice || '—')} · المدة ${num(Math.round(m.total || 0))} ثانية</div></div>` : ''}
    <div class="card"><div class="kv"><b>المنتج</b><a href="${esc(m.product.url)}" target="_blank" rel="noopener">${esc(m.product.name)}</a><b>السعر</b><span>${m.product.price ? num(m.product.price) + ' ر.س' : '—'}</span><b>المصدر</b><span>${esc({ url: 'رابط', catalog: 'من التصنيفات', picked: 'اخترته' }[m.source] || m.source)}</span></div>
@@ -217,10 +239,15 @@ async function adPage(aid) {
       native({ type: 'save', name, data: btoa(s) });
     } else { const a = document.createElement('a'); a.href = u; a.download = name; a.click(); }
   });
+  if ($('#mus')) tracks().then(list => { $('#mus').innerHTML = '<option value="ai">ألّف موسيقى AI جديدة</option><option value="beat">إيقاع تلقائي مجاني</option><option value="none">بدون موسيقى</option>' + list.map(t => `<option value="${esc(t.name)}" ${t.name === m.music_used ? 'selected' : ''}>${esc(t.name)}</option>`).join(''); }).catch(() => {});
+  on('remix', async () => { await dispatch('remix', aid, $('#mus').value || 'none'); toast('يغيّر الموسيقى… يجيك إشعار أول ما يخلص'); });
   on('savecap', async () => { const c = $('#cap').value.trim(); await updJSON(`ads/${aid}/meta.json`, x => { x.caption = c; }); toast('انحفظ'); });
   on('redo', async () => {
-    const r = await sheet('<b style="font-size:17px">وش تبي يتغيّر؟</b><textarea placeholder="مثلاً: ركّز على إنه مناسب للأطفال، وخلّ البداية أقوى"></textarea><div class="btns"><button class="btn sec" data-v="no">إلغاء</button><button class="btn" data-v="yes">أعد الإعلان</button></div>');
-    if (r && r.v === 'yes') { await dispatch('redo', aid, r.text); toast('يعيد الإعلان. يجيك إشعار أول ما يخلص'); }
+    let pickT = 'auto';
+    const shP = sheet('<b style="font-size:17px">أعد الإعلان</b><div class="mut small">القالب</div><select id="rtpl"><option value="auto">تلقائي (قالب مختلف)</option>' + TPL.map(([k, n]) => `<option value="${k}">${n}</option>`).join('') + '</select><textarea placeholder="ملاحظة (اختياري): مثلاً ركّز إنه مناسب للأطفال، وخلّ البداية أقوى"></textarea><div class="btns"><button class="btn sec" data-v="no">إلغاء</button><button class="btn" data-v="yes">أعد الإعلان</button></div>');
+    setTimeout(() => { const sel = $('#rtpl'); if (sel) sel.onchange = () => { pickT = sel.value; }; }, 50);
+    const r = await shP;
+    if (r && r.v === 'yes') { await dispatch('redo', aid, `template=${pickT} ${r.text}`.trim()); toast('يعيد الإعلان. يجيك إشعار أول ما يخلص'); }
   });
   on('now', async () => { if (await ask('ينشر الإعلان على سناب الحين؟', 'انشر')) { await dispatch('publish', aid); toast('بدأ النشر'); } });
   on('del', async () => { if (await ask('تحذف الإعلان؟', 'احذف', true)) { await updJSON(`ads/${aid}/meta.json`, x => { x.deleted = true; }); toast('انحذف'); location.hash = '#ads'; } });
@@ -280,12 +307,30 @@ async function settingsPage() {
     <label class="f">ما يكرر نفس المنتج قبل (يوم)<input type="number" id="repeat_after_days" min="1" value="${esc(s.repeat_after_days || 30)}"></label>
     ${sw('skip_out_of_stock', 'تجاهل المنتجات النافدة', s.skip_out_of_stock !== false)}
    </div>
+   <h2>القوالب والتنويع</h2>
+   <div class="card">
+    <div class="mut small">كل إعلان يطلع بقالب مختلف عن آخر إعلانين، وClaude يختار اللي يناسب المنتج. شيل علامة أي قالب ما تبيه.</div>
+    ${TPL.map(([k, n, d]) => `<label class="cat"><input type="checkbox" class="tplc" value="${k}" ${(s.templates || TPL.map(x => x[0])).includes(k) ? 'checked' : ''}><span class="grow"><b>${n}</b> <span class="mut small">${d}</span></span></label>`).join('')}
+    ${sw('transitions', 'انتقال مختلف بين كل مشهد (١٢ نوع)', s.transitions !== false)}
+   </div>
+   <h2>الموسيقى والمؤثرات</h2>
+   <div class="card">
+    ${sw('sfx', 'مؤثرات صوتية (ووش، ضربات، رنّة السعر…)', s.sfx !== false)}
+    <label class="f">نوع المؤثرات<select id="sfx_pack">${[['random', 'متنوع (يتغير كل إعلان)'], ['punchy', 'قوية'], ['soft', 'ناعمة'], ['cinematic', 'سينمائية'], ['retro', 'ريترو (ألعاب قديمة)']].map(([v, t]) => `<option value="${v}" ${(s.sfx_pack || 'random') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <b>قوة المؤثرات</b>${seg('sfx_level', s.sfx_level || 'normal', [['light', 'خفيفة'], ['normal', 'متوسطة'], ['strong', 'قوية']])}
+    <label class="f">الموسيقى في الخلفية<select id="music_mode">${[['auto', 'تلقائي: يألّف موسيقى لكل إعلان (أنصح فيه)'], ['ai', 'موسيقى AI من ElevenLabs'], ['beat', 'إيقاع مجاني يسويه البرنامج'], ['random', 'عشوائي من مقاطعي'], ['fixed', 'مقطع ثابت من مقاطعي'], ['none', 'بدون موسيقى']].map(([v, t]) => `<option value="${v}" ${(s.music_mode || 'auto') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+     <span class="mut small">«تلقائي»: لو فيه مفتاح ElevenLabs يألّف موسيقى تناسب المنتج ومدة الإعلان، وإلا يسوي إيقاع مجاني يرتفع قبل السعر وينفجر عليه.</span></label>
+    <label class="f">علو الموسيقى<input type="range" id="music_volume" min="0.05" max="0.5" step="0.01" value="${esc(s.music_volume || 0.22)}"><span class="mut small">تنخفض لحالها وقت كلام المعلّق وترجع بعده.</span></label>
+    <b>مقاطعي</b><div id="tracks" class="list"><div class="mut">يحمّل…</div></div>
+    <label class="btn sec" style="position:relative">＋ أضف مقطع موسيقى<input type="file" id="addtrack" accept="audio/*,.mp3,.m4a,.wav" style="position:absolute;inset:0;opacity:0"></label>
+    <div class="mut small">استخدم موسيقى مسموح لك تستخدمها في الإعلانات، لأن سناب ممكن يرفض الإعلان لو فيه موسيقى محمية.</div>
+   </div>
    <h2>الصوت</h2>
    <div class="card">
     ${seg('voice_provider', s.voice_provider, [['elevenlabs', 'ElevenLabs'], ['lahajati', 'لهجاتي'], ['edge', 'مجاني'], ['none', 'بدون']])}
-    <div data-show="elevenlabs"><label class="f">Voice ID من ElevenLabs<input type="text" id="eleven_voice_id" dir="ltr" value="${esc(s.eleven_voice_id || '')}"><span class="mut small">من مكتبة الأصوات في ElevenLabs، اختر صوت سعودي وانسخ الـ ID.</span></label>
+    <div data-show="elevenlabs"><label class="f">أصوات ElevenLabs (Voice ID، كل واحد في سطر)<textarea id="eleven_voice_ids" dir="ltr" placeholder="voice id 1&#10;voice id 2&#10;voice id 3">${esc([...(s.eleven_voice_ids || []), ...(s.eleven_voice_id && !(s.eleven_voice_ids || []).includes(s.eleven_voice_id) ? [s.eleven_voice_id] : [])].join('\n'))}</textarea><span class="mut small">حط أكثر من صوت (رجال ونساء)، والبرنامج يبدّل بينها. ومع كل إعلان تتغير السرعة والحماس شوي.</span></label>
      <label class="f">النموذج<select id="eleven_model">${[['eleven_multilingual_v2', 'Multilingual v2 (ثابت)'], ['eleven_v3', 'v3 (أكثر تعبير)'], ['eleven_flash_v2_5', 'Flash 2.5 (أرخص)']].map(([v, t]) => `<option value="${v}" ${s.eleven_model === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
-    <div data-show="lahajati"><label class="f">رقم الصوت (id_voice)<input type="text" id="lahajati_voice_id" dir="ltr" value="${esc(s.lahajati_voice_id || '')}"></label>
+    <div data-show="lahajati"><label class="f">أرقام أصوات لهجاتي (id_voice، كل واحد في سطر)<textarea id="lahajati_voice_ids" dir="ltr">${esc([...(s.lahajati_voice_ids || []), ...(s.lahajati_voice_id && !(s.lahajati_voice_ids || []).includes(s.lahajati_voice_id) ? [s.lahajati_voice_id] : [])].join('\n'))}</textarea></label>
      <div class="btns"><label class="f">رقم اللهجة<input type="text" id="lahajati_dialect_id" dir="ltr" value="${esc(s.lahajati_dialect_id || '')}"></label><label class="f">رقم الأداء<input type="text" id="lahajati_performance_id" dir="ltr" value="${esc(s.lahajati_performance_id || '')}"></label></div>
      <span class="mut small">لو تركت اللهجة والأداء فاضيين، يطلب منه صوت معلن سعودي حماسي.</span></div>
     <div data-show="edge"><span class="mut">صوت مجاني من مايكروسوفت، فصحى وأقل طبيعية.</span></div>
@@ -320,7 +365,13 @@ async function settingsPage() {
   $$('#days button').forEach(b => b.onclick = () => { const d = +b.dataset.d; days = days.includes(d) ? days.filter(x => x !== d) : [...days, d]; drawDays(); });
   const showVoice = () => { const v = $('[data-seg=voice_provider] .on').dataset.val; $$('[data-show]').forEach(x => x.style.display = x.dataset.show === v ? '' : 'none'); };
   $$('[data-seg]').forEach(g => $$('button', g).forEach(b => b.onclick = () => { $$('button', g).forEach(x => x.classList.remove('on')); b.classList.add('on'); if (g.dataset.seg === 'voice_provider') showVoice(); if (g.dataset.seg === 'mode') $('#noreview').style.display = b.dataset.val === 'auto' ? 'none' : ''; }));
-  showVoice(); pushCard();
+  showVoice(); pushCard(); drawTracks(s);
+  $('#addtrack').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    toast('يرفع المقطع…');
+    try { await uploadTrack(f); toast('انضاف المقطع ✓'); drawTracks(await settings(true)); } catch (x) { toast(x.message, 1); }
+    e.target.value = '';
+  };
   const connect = async (prov) => {
     const id = $('#' + prov + '_client_id').value.trim();
     if (!id) return toast('اكتب الـ Client ID أول', 1);
@@ -337,9 +388,15 @@ async function settingsPage() {
     try {
       await updJSON('settings.json', x => {
         $$('[data-seg]').forEach(g => { x[g.dataset.seg] = $('.on', g).dataset.val; });
-        ['salla_client_id', 'snap_client_id', 'snap_profile_id', 'eleven_voice_id', 'eleven_model', 'lahajati_voice_id', 'lahajati_dialect_id', 'lahajati_performance_id', 'claude_model', 'brand', 'store_url', 'cta', 'delivery_note'].forEach(k => x[k] = $('#' + k).value.trim());
-        ['prep_hours', 'repeat_after_days'].forEach(k => x[k] = Number($('#' + k).value) || x[k]);
-        ['paused', 'skip_out_of_stock', 'tamara'].forEach(k => x[k] = $('#' + k).checked);
+        x.music_mode = $('#music_mode').value;
+        ['eleven_voice_ids', 'lahajati_voice_ids'].forEach(k => { x[k] = $('#' + k).value.split(/[\s,]+/).filter(Boolean); });
+        x.eleven_voice_id = x.eleven_voice_ids[0] || ''; x.lahajati_voice_id = x.lahajati_voice_ids[0] || '';
+        x.sfx_pack = $('#sfx_pack').value;
+        ['salla_client_id', 'snap_client_id', 'snap_profile_id', 'eleven_model', 'lahajati_dialect_id', 'lahajati_performance_id', 'claude_model', 'brand', 'store_url', 'cta', 'delivery_note'].forEach(k => x[k] = $('#' + k).value.trim());
+        ['prep_hours', 'repeat_after_days', 'music_volume'].forEach(k => x[k] = Number($('#' + k).value) || x[k]);
+        ['paused', 'skip_out_of_stock', 'tamara', 'sfx', 'transitions'].forEach(k => x[k] = $('#' + k).checked);
+        const tp = $$('.tplc:checked').map(c => c.value); x.templates = tp.length ? tp : TPL.map(z => z[0]);
+        const ft = $('input[name=fixedtrack]:checked'); if (ft) x.music_track = ft.value;
         x.hashtags = $('#hashtags').value.split(/\s+/).filter(Boolean).map(h => h.startsWith('#') ? h : '#' + h);
         x.publish_times = times.sort(); x.days = days.sort();
       });
@@ -347,6 +404,29 @@ async function settingsPage() {
     } catch (e) { toast(e.message, 1); }
     b.disabled = false;
   };
+}
+
+async function drawTracks(s) {
+  const box = $('#tracks'); if (!box) return;
+  const list = await tracks().catch(() => []);
+  if (!list.length) { box.innerHTML = '<div class="mut">ما أضفت مقاطع للحين. بدون مقاطع ينزل الإعلان بالمؤثرات والصوت بس.</div>'; return; }
+  box.innerHTML = list.map(t => `<div class="item"><input type="radio" name="fixedtrack" value="${esc(t.name)}" ${s.music_track === t.name ? 'checked' : ''} title="المقطع الثابت" style="width:20px;height:20px;accent-color:var(--acc)">
+    <div class="grow"><b style="font-size:14px;word-break:break-all">${esc(t.name)}</b><div class="mut small">${num((t.size / 1e6).toFixed(1))} ميجا</div></div>
+    <button class="btn sec" style="width:auto;padding:8px 12px" data-play="${esc(t.name)}">▶</button>
+    <button class="btn bad" style="width:auto;padding:8px 12px" data-rmt="${esc(t.name)}" data-sha="${esc(t.sha)}">حذف</button></div>`).join('') +
+    '<div class="mut small">الدائرة تحدد «المقطع الثابت» لو اخترته فوق.</div>';
+  let audio = null;
+  $$('[data-play]', box).forEach(b => b.onclick = async () => {
+    if (audio) { audio.pause(); if (audio.dataset.n === b.dataset.play) { audio = null; b.textContent = '▶'; return; } }
+    $$('[data-play]', box).forEach(x => x.textContent = '▶');
+    const u = await trackURL(list.find(t => t.name === b.dataset.play)); if (!u) return toast('ما قدرت أشغّله', 1);
+    audio = new Audio(u); audio.dataset.n = b.dataset.play; audio.play(); b.textContent = '■';
+  });
+  $$('[data-rmt]', box).forEach(b => b.onclick = async () => {
+    if (!await ask(`تحذف ${b.dataset.rmt}؟`, 'احذف', true)) return;
+    await gh(`${repoPath()}/contents/data/music/${encodeURIComponent(b.dataset.rmt)}`, { method: 'DELETE', body: JSON.stringify({ message: 'app: remove music', sha: b.dataset.sha, branch: 'main' }) });
+    toast('انحذف'); drawTracks(s);
+  });
 }
 
 // ------------------------------------------------------------------ notifications from the app itself (Web Push)
@@ -417,7 +497,7 @@ async function pushCard() {
 // ------------------------------------------------------------------ router
 const REDIRECT = () => location.origin + location.pathname;
 async function finishConnect() {   // back from Salla / Snapchat with a one-time code
-  const q = new URLSearchParams(location.search), code = q.get('code'), prov = q.get('state');
+  const q = new URLSearchParams(location.search), code = q.get('code'), prov = q.get('state') === 'snap' ? 'snap' : 'salla';   // Salla's own install link comes back without our state
   if (!code || !['salla', 'snap'].includes(prov)) return;
   history.replaceState(null, '', REDIRECT() + '#settings');
   try { await dispatch('oauth', prov, JSON.stringify({ code, redirect: REDIRECT() })); toast('يكمّل الربط… يجيك إشعار خلال دقيقتين'); }
