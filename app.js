@@ -219,6 +219,7 @@ async function adPage(aid) {
   paint(hero(m.product.name.slice(0, 60), `${chip(m.status)} ${m.slot ? ' · موعده ' + esc(m.slot) : ''}`) + `<div id="jobs"></div>
    ${canVid ? '<video class="vid" id="v" controls playsinline poster=""></video>' : m.status === 'making' ? '<div class="busy"><div class="spin"></div><b>يتجهّز الإعلان…</b></div>' : ''}
    ${canVid ? '<button class="btn sec" id="savevid">⬇︎ احفظ الفيديو في الجوال</button>' : ''}
+   ${(m.warnings || []).length ? `<div class="card" style="border-color:var(--warn)"><b style="color:var(--warn)">ملاحظات على هذا الإعلان</b>${m.warnings.map(w => `<div class="mut small">• ${esc(w)}</div>`).join('')}<a class="btn sec" href="#settings">افحص الخدمات من الإعدادات</a></div>` : ''}
    ${m.error ? `<div class="card" style="border-color:var(--bad)"><b style="color:var(--bad)">صار خطأ</b><div class="mut">${esc(m.error)}</div></div>` : ''}
    <div class="card">
     ${m.status === 'ready' ? '<button class="btn ok" id="ok">موافق، انشره في موعده</button>' : ''}
@@ -322,6 +323,12 @@ async function settingsPage() {
     ${TPL.map(([k, n, d]) => `<label class="cat"><input type="checkbox" class="tplc" value="${k}" ${(s.templates || TPL.map(x => x[0])).includes(k) ? 'checked' : ''}><span class="grow"><b>${n}</b> <span class="mut small">${d}</span></span></label>`).join('')}
     ${sw('transitions', 'انتقال مختلف بين كل مشهد (١٢ نوع)', s.transitions !== false)}
    </div>
+   <h2>فحص الخدمات</h2>
+   <div class="card">
+    <div class="mut small">يتأكد من مفتاح Claude، ومفتاح ElevenLabs، وكل صوت مختار، والموسيقى، ويعرض سبب أي مشكلة. يستغرق قرابة دقيقة.</div>
+    <div id="diagres" class="mut small"></div>
+    <button class="btn sec" id="diagbtn">افحص الخدمات الآن</button>
+   </div>
    <h2>المكتبات الإبداعية</h2>
    <div class="card">
     <div class="mut small">المحرك يركّب كل إعلان من مكتبة فيها قوالب ومشاهد وحركات وخلفيات وانتقالات وأصوات. تقدر تضيف وتعدّل فيها من الاستوديو بدون أي كود.</div>
@@ -402,6 +409,13 @@ async function settingsPage() {
     location.href = (prov === 'salla' ? 'https://accounts.salla.sa/oauth2/auth?' : 'https://accounts.snapchat.com/login/oauth2/authorize?') + q;
   };
   $('#c_salla').onclick = () => connect('salla'); $('#c_snap').onclick = () => connect('snap');
+  const showDiag = d => { if (!d || !$('#diagres')) return; $('#diagres').innerHTML = `آخر فحص: ${esc((d.time || '').replace('T', ' ').slice(0, 16))}<br>` + (d.checks || []).map(c => `<div style="margin-top:6px;color:${c.ok ? 'var(--ok)' : 'var(--bad)'}"><b>${c.ok ? '✓' : '✗'} ${esc(c.name)}</b><br><span class="mut small" style="direction:ltr;unicode-bidi:plaintext">${esc(c.msg)}</span></div>`).join(''); };
+  getJSON('diagnostics.json').then(showDiag).catch(() => { });
+  $('#diagbtn').onclick = async () => {
+    try { await dispatch('diag'); toast('بدأ الفحص. يصلك إشعار بالنتيجة خلال دقيقة تقريباً'); $('#diagres').textContent = 'جارٍ الفحص…';
+      const t0 = Date.now(), iv = setInterval(async () => { const d = await getJSON('diagnostics.json').catch(() => null); if (d && Date.parse(d.time) > t0 - 60000) { clearInterval(iv); showDiag(d); } if (Date.now() - t0 > 300000) clearInterval(iv); }, 15000);
+    } catch (e) { toast(e.message, 1); }
+  };
   $('#out').onclick = async () => { if (await ask('تطلع من التطبيق في هذا الجوال؟', 'اطلع')) { localStorage.removeItem('misbah_cfg'); native({ type: 'logout' }); cfgSent = false; cfg = {}; location.hash = '#setup'; route(); } };
   $('#save').onclick = async () => {
     if (!times.length) return toast('أضف موعد نشر واحد على الأقل', 1);
