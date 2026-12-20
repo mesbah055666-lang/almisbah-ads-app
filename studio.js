@@ -1,73 +1,71 @@
-/* Al Misbah Ads — Creative Studio.
-   A standalone control panel for the creative libraries that feed the motion-graphics engine.
-   Every template and element is a JSON file in the engine repository (library/…); nothing here requires code changes in the engine.
-   Uses the same GitHub connection as the main app (stored on this device only). */
+/* المصباح إعلانات — استوديو المكتبات الإبداعية (لوحة تحكم تعمل من المتصفح).
+   كل قالب وعنصر ملف JSON في مستودع المحرك (library/…)، فإضافة القوالب لا تتطلب أي تعديل في الكود.
+   الاتصال بـ GitHub يُحفظ على هذا الجهاز فقط (نفس اتصال تطبيق الجوال إن كان على نفس المتصفح). */
 'use strict';
 const API = 'https://api.github.com', WF = 'misbah.yml';
-const cfg = JSON.parse(localStorage.getItem('misbah_cfg') || '{}');
+let cfg = JSON.parse(localStorage.getItem('misbah_cfg') || '{}');
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = n => Number(n || 0).toLocaleString('ar-SA');
 const RAW = () => `https://raw.githubusercontent.com/${cfg.owner}/${cfg.repo}/main/`;
 const ROLES = ['hook', 'hero', 'specs', 'price', 'cta'];
-const ROLE_EN = { hook: 'Opening', hero: 'Product', specs: 'Features', price: 'Price', cta: 'Call to action' };
-const INDUSTRIES = [['sale', 'Sales & Offers'], ['food', 'Food & Grocery'], ['electronics', 'Electronics'], ['restaurant', 'Restaurants'], ['realestate', 'Real Estate'], ['brand', 'Brand & Luxury'], ['cinematic', 'Cinematic'], ['modern', 'Modern & Trendy']];
+const ROLE_AR = { hook: 'الافتتاحية', hero: 'عرض المنتج', specs: 'المميزات', price: 'السعر', cta: 'الدعوة للشراء' };
+const INDUSTRIES = [['sale', 'التخفيضات والعروض'], ['food', 'المنتجات الغذائية'], ['electronics', 'الإلكترونيات'], ['restaurant', 'المطاعم'], ['realestate', 'العقارات'], ['brand', 'العلامات التجارية'], ['cinematic', 'الإعلانات السينمائية'], ['modern', 'التصاميم العصرية']];
 const IND_AR = { sale: 'تخفيضات', food: 'أغذية', electronics: 'إلكترونيات', restaurant: 'مطاعم', realestate: 'عقارات', brand: 'علامة تجارية', cinematic: 'سينمائي', modern: 'عصري' };
-const TAG_EN = { 'عام': 'General', 'حماسي': 'Energetic', 'جريء': 'Bold', 'مرح': 'Playful', 'ناعم': 'Soft', 'فخم': 'Luxury', 'سينمائي': 'Cinematic', 'عصري': 'Modern', 'تحريري': 'Editorial',
-  'تقني': 'Tech', 'نيون': 'Neon', 'ليلي': 'Night', 'ألعاب': 'Gaming', 'تخفيضات': 'Sale', 'أغذية': 'Food', 'مطاعم': 'Restaurant', 'عقارات': 'Real estate', 'علامة تجارية': 'Brand',
-  'إلكترونيات': 'Electronics', 'أطفال': 'Kids', 'رياضي': 'Sport', 'سرعة': 'Speed', 'دافئ': 'Warm', 'صحي': 'Healthy', 'منعش': 'Fresh', 'احتفال': 'Celebration', 'ريترو': 'Retro', 'عطور': 'Fragrance',
-  'تراثي': 'Heritage', 'نظيف': 'Clean', 'داكن': 'Dark', 'فاتح': 'Light', 'سوشال': 'Social', 'أزياء': 'Fashion', 'معرض': 'Gallery', 'هادئ': 'Calm', 'خليجي': 'Khaleeji', 'كلاسيكي': 'Classic',
-  'خط عربي': 'Calligraphy', 'أيقونة': 'Icon', 'سعر': 'Price', 'تصوير': 'Photography', 'فني': 'Artistic', 'ملحمي': 'Epic', 'غامض': 'Mysterious', 'هندسي': 'Architectural', 'استثمار': 'Investment',
-  'عائلي': 'Family', 'صيفي': 'Summer', 'أصلي': 'Original', 'هدية': 'Gift', 'جودة': 'Quality', 'جديد': 'New', 'تقييم': 'Rating', 'طبيعي': 'Natural', 'تعليمي': 'Explainer', 'أثاث': 'Furniture' };
-const tagEn = t => TAG_EN[t] || t;
+const indName = k => (INDUSTRIES.find(x => x[0] === k) || [k, k])[1];
 const GROUPS = [
-  { key: 'ads', name: 'Ad Templates', types: ['ad'], desc: 'Complete ad recipes' },
-  { key: 'scenes', name: 'Scene Templates', types: ['scene'], desc: 'Standalone scenes per ad section' },
-  { key: 'text', name: 'Text Animations', types: ['text_fx'], desc: 'How words enter and leave' },
-  { key: 'product', name: 'Product Animations', types: ['product_fx'], desc: 'How the product moves' },
-  { key: 'transitions', name: 'Scene Transitions', types: ['transition'], desc: 'Cuts between scenes' },
-  { key: 'frames', name: 'Frames & Backgrounds', types: ['background', 'frame'], desc: 'Backdrops and borders' },
-  { key: 'fx', name: 'Visual & Sound Effects', types: ['overlay', 'sound'], desc: 'Overlays and sound design' },
-  { key: 'assets', name: 'Fonts, Icons & Graphics', types: ['font', 'icon', 'graphic'], desc: 'Typography and graphic elements' },
+  { key: 'ads', name: 'قوالب الإعلانات الكاملة', types: ['ad'], ico: '▤', desc: 'وصفات إعلان متكاملة' },
+  { key: 'scenes', name: 'قوالب المشاهد', types: ['scene'], ico: '▣', desc: 'مشاهد مستقلة لكل جزء من الإعلان' },
+  { key: 'text', name: 'حركات النصوص', types: ['text_fx'], ico: 'ع', desc: 'طريقة ظهور الكلمات واختفائها' },
+  { key: 'product', name: 'حركات المنتجات', types: ['product_fx'], ico: '◈', desc: 'طريقة حركة المنتج' },
+  { key: 'transitions', name: 'انتقالات المشاهد', types: ['transition'], ico: '⇄', desc: 'الانتقال بين المشاهد' },
+  { key: 'frames', name: 'الإطارات والخلفيات', types: ['background', 'frame'], ico: '▢', desc: 'الخلفيات والحدود' },
+  { key: 'fx', name: 'المؤثرات البصرية والصوتية', types: ['overlay', 'sound'], ico: '✦', desc: 'المؤثرات والتصميم الصوتي' },
+  { key: 'assets', name: 'الخطوط والأيقونات والعناصر', types: ['font', 'icon', 'graphic'], ico: '◆', desc: 'الطباعة والعناصر الجرافيكية' },
 ];
-const TYPE_EN = { ad: 'Ad template', scene: 'Scene', text_fx: 'Text animation', product_fx: 'Product animation', transition: 'Transition', background: 'Background', frame: 'Frame', overlay: 'Visual effect', sound: 'Sound effect', font: 'Font', icon: 'Icon', graphic: 'Graphic' };
-const TYPE_DIR = t => t;
-const PAGE = 40;
+const TYPE_AR = { ad: 'قالب إعلان', scene: 'مشهد', text_fx: 'حركة نص', product_fx: 'حركة منتج', transition: 'انتقال', background: 'خلفية', frame: 'إطار', overlay: 'مؤثر بصري', sound: 'مؤثر صوتي', font: 'خط', icon: 'أيقونة', graphic: 'عنصر جرافيكي' };
+const PREFIX = { ad: 'ad-', scene: 'sc-', text_fx: 'tx-', product_fx: 'pr-', transition: 'tr-', background: 'bg-', frame: 'fr-', overlay: 'ov-', sound: 'snd-', font: 'font-', icon: 'ic-', graphic: 'gr-' };
+const TYPES = Object.keys(TYPE_AR);
+const PAGE = 25;
+const slug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+const nameOf = it => it.name || it.name_en || it.id;
 
-// ------------------------------------------------------------------ helpers
-function toast(msg, err) { $$('.toast').forEach(x => x.remove()); const t = document.createElement('div'); t.className = 'toast' + (err ? ' err' : ''); t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 4000); }
+// ------------------------------------------------------------------ أدوات الواجهة
+function toast(msg, err) { $$('.toast').forEach(x => x.remove()); const t = document.createElement('div'); t.className = 'toast' + (err ? ' err' : ''); t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 4500); }
 function b64enc(str) { const b = new TextEncoder().encode(str); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); }
-function sheet(html) {
+async function fileB64(f) { const b = new Uint8Array(await f.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); }
+function modal(html) {
   return new Promise(res => {
-    const d = document.createElement('div'); d.className = 'sheet'; d.innerHTML = `<div class="in" dir="ltr">${html}</div>`; document.body.appendChild(d);
+    const d = document.createElement('div'); d.className = 'modal'; d.innerHTML = `<div class="in">${html}</div>`; document.body.appendChild(d);
     d.onclick = e => { if (e.target === d) { d.remove(); res(null); } };
     $$('[data-v]', d).forEach(b => b.onclick = () => { const vals = {}; $$('input,select,textarea', d).forEach(x => vals[x.id || x.name] = x.type === 'checkbox' ? x.checked : x.value); d.remove(); res({ v: b.dataset.v, ...vals }); });
   });
 }
-const confirmBox = (msg, ok = 'Continue') => sheet(`<b style="font-size:16px">${esc(msg)}</b><div class="btns"><button class="btn sec" data-v="no">Cancel</button><button class="btn" data-v="yes">${esc(ok)}</button></div>`).then(r => r && r.v === 'yes');
-const slug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
-const displayName = it => it.name_en || (it.name && /[A-Za-z]/.test(it.name) ? it.name : null) || humanize(it.id);
-function humanize(id) { return String(id || '').replace(/^(ad|sc|tx|pr|tr|bg|fr|ov|snd|font|ic|gr)-/, '').split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' '); }
+const confirmBox = (title, msg, ok = 'متابعة', danger) => modal(`<h4>${esc(title)}</h4>${msg ? `<div class="hint" style="margin:0">${esc(msg)}</div>` : ''}<div class="row"><button class="btn ${danger ? 'bad' : ''}" data-v="yes">${esc(ok)}</button><button class="btn sec" data-v="no">إلغاء</button></div>`).then(r => r && r.v === 'yes');
+const content = () => $('#content');
+function frame(title, crumbs, top = '') { $('#ttl').textContent = title; $('#crumbs').innerHTML = crumbs || ''; $('#topact').innerHTML = top; $('#actions').innerHTML = ''; document.title = `${title} — استوديو المكتبات`; }
+const loading = msg => `<div class="loading"><div class="spin"></div>${esc(msg || 'جارٍ التحميل…')}</div>`;
 
 // ------------------------------------------------------------------ GitHub
 const repoPath = () => `/repos/${cfg.owner}/${cfg.repo}`;
 async function gh(path, opt = {}) {
   const r = await fetch(API + path, { ...opt, headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opt.headers || {}) }, cache: 'no-store' });
   if (r.status === 404) return null;
-  if (r.status === 401) throw new Error('The GitHub token is invalid or expired.');
-  if (!r.ok) throw new Error(`GitHub ${r.status}: ${(await r.text()).slice(0, 160)}`);
+  if (r.status === 401) throw new Error('مفتاح GitHub غير صالح أو منتهي الصلاحية.');
+  if (!r.ok) throw new Error(`تعذّر الاتصال بـ GitHub (${r.status}): ${(await r.text()).slice(0, 140)}`);
   return r.status === 204 ? {} : r.json();
 }
 async function raw(path) {
   const r = await fetch(`${API}${repoPath()}/contents/${path}?ref=main&t=${Date.now()}`, { headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github.raw' }, cache: 'no-store' });
   if (r.status === 404) return null;
-  if (!r.ok) throw new Error(`GitHub ${r.status} while reading ${path}`);
+  if (r.status === 401) throw new Error('مفتاح GitHub غير صالح أو منتهي الصلاحية.');
+  if (!r.ok) throw new Error(`تعذّرت قراءة ${path} (${r.status})`);
   return r.text();
 }
 const dispatch = (action, id = '', arg = '') => gh(`${repoPath()}/actions/workflows/${WF}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { action, id: String(id), arg: String(arg) } }) });
 
-/* One commit for any number of files: create blobs, a tree on top of main, a commit, then move main.
-   files: [{path, content (string) | base64, delete: true}] */
+/* حفظ أي عدد من الملفات في عملية حفظ (commit) واحدة. files: [{path, content | base64, delete}] */
 async function commitFiles(files, message) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const ref = await gh(`${repoPath()}/git/ref/heads/main`);
@@ -75,17 +73,17 @@ async function commitFiles(files, message) {
     const tree = [];
     for (const f of files) {
       if (f.delete) { tree.push({ path: f.path, mode: '100644', type: 'blob', sha: null }); continue; }
-      const blob = await gh(`${repoPath()}/git/blobs`, { method: 'POST', body: JSON.stringify(f.base64 ? { content: f.base64, encoding: 'base64' } : { content: b64enc(f.content), encoding: 'base64' }) });
+      const blob = await gh(`${repoPath()}/git/blobs`, { method: 'POST', body: JSON.stringify({ content: f.base64 || b64enc(f.content), encoding: 'base64' }) });
       tree.push({ path: f.path, mode: '100644', type: 'blob', sha: blob.sha });
     }
     const t = await gh(`${repoPath()}/git/trees`, { method: 'POST', body: JSON.stringify({ base_tree: head.tree.sha, tree }) });
     const c = await gh(`${repoPath()}/git/commits`, { method: 'POST', body: JSON.stringify({ message, tree: t.sha, parents: [ref.object.sha] }) });
     try { await gh(`${repoPath()}/git/refs/heads/main`, { method: 'PATCH', body: JSON.stringify({ sha: c.sha }) }); return c; }
-    catch (e) { if (!/422|409/.test(e.message) || attempt === 2) throw e; }        // main moved meanwhile (an ad was saved): try again on top
+    catch (e) { if (!/422|409/.test(e.message) || attempt === 2) throw e; }
   }
 }
 
-// ------------------------------------------------------------------ library data
+// ------------------------------------------------------------------ بيانات المكتبة
 let IDX = null; const PACK = {}, ITEM = {};
 async function loadIndex(force) {
   if (IDX && !force) return IDX;
@@ -106,8 +104,8 @@ async function loadItem(id) {
 }
 const META = ['id', 'type', 'name', 'name_en', 'tags', 'industry', 'roles', 'desc', 'legacy', 'kind', 'keywords', 'family', 'author', 'updated'];
 function entryOf(it, src) { const e = {}; META.forEach(k => { if (it[k] !== undefined) e[k] = it[k]; }); e.src = src; return e; }
-function indexWith(changes) {           // changes: [{id, entry|null}]
-  const items = (IDX.items || []).filter(x => !changes.some(c => c.id === x.id));
+function indexWith(changes) {
+  const items = (IDX.items || []).filter(x => !changes.some(c => c.id === x.id) && x.src !== '__draft');
   changes.forEach(c => { if (c.entry) items.push(c.entry); });
   return { version: 1, updated: new Date().toISOString(), count: items.length, items };
 }
@@ -116,30 +114,28 @@ async function saveItems(items, message) {
   const files = [], changes = [];
   for (const it of items) {
     it.updated = new Date().toISOString().slice(0, 10);
-    const path = `library/items/${TYPE_DIR(it.type)}/${it.id}.json`;
+    const path = `library/items/${it.type}/${it.id}.json`;
     files.push({ path, content: JSON.stringify(it, null, 1) }); changes.push({ id: it.id, entry: entryOf(it, path) }); ITEM[it.id] = it;
   }
   const idx = indexWith(changes);
   files.push({ path: 'library/index.json', content: JSON.stringify(idx) });
   await commitFiles(files, message); IDX = idx;
 }
-async function removeItem(it) {
-  await loadIndex(true);
-  const path = `library/items/${TYPE_DIR(it.type)}/${it.id}.json`;
-  const e = byId(it.id);
-  const files = [];
-  if (e && e.src === path && !(await packHas(it.id))) files.push({ path, delete: true });   // own file and no pack copy: just delete it
-  else files.push({ path, content: JSON.stringify({ id: it.id, type: it.type, disabled: true }) });   // hide a pack item
-  const idx = indexWith([{ id: it.id, entry: null }]); files.push({ path: 'library/index.json', content: JSON.stringify(idx) });
-  await commitFiles(files, `studio: remove ${it.id}`); IDX = idx; delete ITEM[it.id];
-}
 async function packHas(id) {
   const list = await gh(`${repoPath()}/contents/library/packs?ref=main`) || [];
   for (const f of list) { if (!f.name.endsWith('.json')) continue; const p = PACK[f.path] || (PACK[f.path] = JSON.parse(await raw(f.path) || '{"items":[]}')); if ((p.items || []).some(x => x.id === id)) return true; }
   return false;
 }
+async function removeItem(it) {
+  await loadIndex(true);
+  const path = `library/items/${it.type}/${it.id}.json`, e = byId(it.id), files = [];
+  if (e && e.src === path && !(await packHas(it.id))) files.push({ path, delete: true });
+  else files.push({ path, content: JSON.stringify({ id: it.id, type: it.type, disabled: true }) });
+  const idx = indexWith([{ id: it.id, entry: null }]); files.push({ path: 'library/index.json', content: JSON.stringify(idx) });
+  await commitFiles(files, `studio: remove ${it.id}`); IDX = idx; delete ITEM[it.id];
+}
 
-// ------------------------------------------------------------------ live preview (same runtime the engine renders with)
+// ------------------------------------------------------------------ المعاينة الحية (نفس محرك الفيديو)
 let RT = null;
 async function runtime() {
   if (RT) return RT;
@@ -164,12 +160,15 @@ async function resolveRecipe(rec) {
   for (const r of ROLES) { const s = (rec.scenes || {})[r] || {}; plan.scenes[r] = { scene: await get(s.scene, 'scene'), text_fx: await get(s.text_fx, 'text_fx'), product_fx: await get(s.product_fx, 'product_fx'), bg: await get(s.bg, 'background'), params: s.params || {} }; }
   plan.bg = await get(rec.bg, 'background'); plan.frame = await get(rec.frame, 'frame');
   plan.overlays = (await Promise.all((rec.overlays || []).map(o => get(o, 'overlay')))).filter(Boolean);
-  plan.transitions = (await Promise.all((rec.transitions || []).slice(0, 4).map(o => get(o, 'transition'))));
+  plan.transitions = await Promise.all((rec.transitions || []).slice(0, 4).map(o => get(o, 'transition')));
   plan.fonts = {};
   for (const k of ['head', 'body']) { const f = await get((rec.fonts || {})[k], 'font'); if (f && f.faces) plan.fonts[k] = { family: f.family, faces: f.faces.map(x => ({ ...x, src: RAW() + x.src })) }; }
   plan.palette = { ...(rec.palette || {}) }; plan.palette.ink = (plan.bg && plan.bg.ink) || '#ffffff';
   plan.assets = {}; plan.icon_keys = [];
   for (const e of [...ofType('icon'), ...ofType('graphic')].slice(0, 400)) { const it = await loadItem(e.id); if (it && it.svg) plan.assets[it.id] = it.svg; if (it && it.keywords) plan.icon_keys.push([it.id, it.keywords]); }
+  for (const r of ROLES) if (!plan.scenes[r].scene) { const any = ofType('scene').find(x => (x.roles || []).includes(r)); if (any) plan.scenes[r].scene = await loadItem(any.id); }
+  for (const k of ['text_fx', 'product_fx']) for (const r of ROLES) if (!plan.scenes[r][k]) { const any = ofType(k)[0]; if (any) plan.scenes[r][k] = await loadItem(any.id); }
+  if (!plan.bg) { const any = ofType('background')[0]; if (any) plan.bg = await loadItem(any.id); }
   return plan;
 }
 async function defaultRecipe() {
@@ -177,13 +176,12 @@ async function defaultRecipe() {
   const a = pick ? await loadItem(pick.id) : null;
   return JSON.parse(JSON.stringify(a || { scenes: {} }));
 }
-/* Builds a preview recipe for any item: an ad as designed, or a default ad with this one part swapped in. Returns {rec, from, to}. */
 async function previewRecipe(it) {
   if (it.type === 'ad') return { rec: JSON.parse(JSON.stringify(it)), from: 0, to: 15.6 };
-  const rec = await defaultRecipe();
+  const rec = await defaultRecipe(); rec.scenes = rec.scenes || {};
   const set = (k, v) => ROLES.forEach(r => { rec.scenes[r] = rec.scenes[r] || {}; rec.scenes[r][k] = v; });
   switch (it.type) {
-    case 'scene': { const role = (it.roles || ['hero'])[0]; rec.scenes[role].scene = it.id; return { rec, from: Math.max(0, T0[role][0] - .2), to: T0[role][0] + T0[role][1] }; }
+    case 'scene': { const role = (it.roles || ['hero'])[0] || 'hero'; rec.scenes[role] = rec.scenes[role] || {}; rec.scenes[role].scene = it.id; return { rec, from: Math.max(0, T0[role][0] - .2), to: T0[role][0] + T0[role][1] }; }
     case 'text_fx': set('text_fx', it.id); return { rec, from: 0, to: 6 };
     case 'product_fx': set('product_fx', it.id); return { rec, from: 2.4, to: 6 };
     case 'transition': rec.transitions = [it.id, it.id, it.id, it.id]; return { rec, from: 1.6, to: 3.6 };
@@ -195,78 +193,68 @@ async function previewRecipe(it) {
   return null;
 }
 let previewStop = null;
-async function preview(box, it, override) {
-  if (previewStop) previewStop();
-  box.innerHTML = '<div class="empty" style="color:#fff">Loading preview…</div>';
-  const pr = await previewRecipe(override || it); if (!pr) { box.innerHTML = ''; return; }
-  if (pr.rec.legacy) { box.innerHTML = '<div class="empty" style="color:#cfd2ff;padding-top:60%">Original template — preview it with “Test in a real ad”.</div>'; return; }
+async function preview(box, it) {
+  if (previewStop) { previewStop(); previewStop = null; }
+  box.innerHTML = `<div class="loading" style="color:#cfd2ff;justify-content:center;padding-top:70%"><div class="spin"></div>جارٍ تجهيز المعاينة…</div>`;
+  const pr = await previewRecipe(it); if (!pr) { box.innerHTML = ''; return null; }
+  if (pr.rec.legacy) { box.innerHTML = '<div class="empty" style="color:#cfd2ff;padding-top:60%">هذا من القوالب الأصلية، ويمكن معاينته من خلال «تجربة في إعلان حقيقي».</div>'; return null; }
   const [rt, sm] = await Promise.all([runtime(), sample()]);
   const plan = await resolveRecipe(pr.rec);
-  ROLES.forEach(r => { const s = plan.scenes[r]; if (!s.scene) { const any = ofType('scene').find(x => (x.roles || []).includes(r)); s.__fill = any && any.id; } });
-  for (const r of ROLES) if (plan.scenes[r].__fill) plan.scenes[r].scene = await loadItem(plan.scenes[r].__fill);
   const scenes = {}; ROLES.forEach(r => scenes[r] = T0[r]);
-  const ad = { scenes, total: 15.6, hook: ['منتج *جديد*', 'وصل الحين'], words: ['جديد', 'أصلي', 'ضمان', 'توصيل'], title: sm.name, subtitle: 'متوفر الحين في المتجر',
+  const ad = { scenes, total: 15.6, hook: ['منتج *جديد*', 'وصل الآن'], words: ['جديد', 'أصلي', 'ضمان', 'توصيل'], title: sm.name, subtitle: 'متوفر الآن في المتجر',
     specs: [{ label: 'شاشة', value: '10.1"' }, { label: 'ذاكرة', value: '64GB' }, { label: 'بطارية', value: '6000mAh' }, { label: 'شبكة', value: '4G' }],
     end: ['لا *تفوّته*', 'اطلبه اليوم'], imgs: sm.img.slice(0, 3), seed: 7, price_value: sm.price, price_text: String(sm.price), old_price: '', tamara: true, limited: false,
-    labels: { specs_title: 'المواصفات', price_title: 'والسعر؟', price_note: 'شامل الضريبة', installment: 'وتقدر تقسّطها', cta: 'اطلبه الآن' }, cta: 'اطلبه الآن',
-    brand: 'متجر المصباح الأزرق', url: 'bluem.co', logo: true, transitions: false, accent: (plan.palette.acc || '#3120ff'), accent2: (plan.palette.acc2 || '#4fe3ff'), plan };
+    labels: { specs_title: 'المواصفات', price_title: 'والسعر؟', price_note: 'شامل الضريبة', installment: 'ويمكن تقسيطه', cta: 'اطلبه الآن' }, cta: 'اطلبه الآن',
+    brand: 'متجر المصباح الأزرق', url: 'bluem.co', logo: true, transitions: false, accent: plan.palette.acc || '#3120ff', accent2: plan.palette.acc2 || '#4fe3ff', plan };
   const doc = `<!DOCTYPE html><html lang="ar"><head><meta charset="utf-8"><base href="${RAW()}engine/template/"><style>${rt.css}</style><style>${rt.extra}</style></head><body><div id="cam" class="a"></div><script>${rt.base}<\/script><script>${rt.comp}<\/script></body></html>`;
   box.innerHTML = ''; const fr = document.createElement('iframe'); fr.setAttribute('sandbox', 'allow-scripts allow-same-origin'); box.appendChild(fr);
   const fit = () => { fr.style.transform = `scale(${box.clientWidth / 1080})`; }; fit(); window.addEventListener('resize', fit);
-  fr.srcdoc = doc;
-  await new Promise(r => fr.onload = r);
-  const w = fr.contentWindow; let errs = [];
-  w.onerror = (m) => errs.push(m);
-  try { await w.setup(ad); } catch (e) { box.insertAdjacentHTML('beforeend', `<div class="toast err" style="position:absolute;bottom:10px">${esc(e.message)}</div>`); }
+  fr.srcdoc = doc; await new Promise(r => fr.onload = r);
+  const w = fr.contentWindow;
+  try { await w.setup(ad); } catch (e) { toast('خطأ في المعاينة: ' + e.message, 1); }
   let run = true, t0 = performance.now(), paused = false, tt = pr.from;
-  const loop = () => { if (!run) return; if (!paused) { tt = pr.from + ((performance.now() - t0) / 1000) % (pr.to - pr.from + .6); } try { w.render(Math.min(tt, pr.to)); } catch (e) { } requestAnimationFrame(loop); };
+  const loop = () => { if (!run) return; if (!paused) tt = pr.from + ((performance.now() - t0) / 1000) % (pr.to - pr.from + .6); try { w.render(Math.min(tt, pr.to)); } catch (e) { } requestAnimationFrame(loop); };
   requestAnimationFrame(loop);
   previewStop = () => { run = false; window.removeEventListener('resize', fit); };
-  box.dataset.ok = 1;
   return { restart: () => { t0 = performance.now(); paused = false; }, toggle: () => { paused = !paused; if (!paused) t0 = performance.now() - (tt - pr.from) * 1000; return paused; } };
 }
-
-// sound preview: the same recipe format the engine synthesises (WebAudio approximation)
 function playSound(it) {
   const ac = new (window.AudioContext || window.webkitAudioContext)();
-  if (it.kind === 'file' && it.file) { const a = new Audio(RAW() + it.file); a.play(); return; }
-  if (it.kind === 'pack') { [0, .35, .7, 1.1].forEach((t, i) => blip(ac, t, [180, 600, 900, 1300][i])); return; }
+  if (it.kind === 'file' && it.file) { new Audio(RAW() + it.file).play(); return; }
+  if (it.kind === 'pack') { [0, .35, .7, 1.1].forEach((t, i) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = [180, 600, 900, 1300][i]; o.connect(g); g.connect(ac.destination); const s = ac.currentTime + t; g.gain.setValueAtTime(.3, s); g.gain.exponentialRampToValueAtTime(.001, s + .25); o.start(s); o.stop(s + .3); }); return; }
   for (const l of it.layers || []) {
-    const st = ac.currentTime + (+l.start || 0), d = +l.dur || .3, g = ac.createGain();
-    let src;
+    const st = ac.currentTime + (+l.start || 0), d = +l.dur || .3, g = ac.createGain(); let src;
     if (l.wave === 'noise') { const b = ac.createBuffer(1, ac.sampleRate * d, ac.sampleRate), ch = b.getChannelData(0); for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1; src = ac.createBufferSource(); src.buffer = b; }
     else { src = ac.createOscillator(); src.type = { saw: 'sawtooth', tri: 'triangle' }[l.wave] || l.wave || 'sine'; src.frequency.setValueAtTime(+l.f0 || 440, st); src.frequency.exponentialRampToValueAtTime(Math.max(20, +l.f1 || +l.f0 || 440), st + d); }
     let node = src;
     if (l.lp) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 200 + l.lp * 6000; node.connect(f); node = f; }
     if (l.hp) { const f = ac.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 200 + l.hp * 6000; node.connect(f); node = f; }
     node.connect(g); g.connect(ac.destination);
-    const a = +l.attack || .004, peak = (+l.gain || .5) * .8;
-    g.gain.setValueAtTime(0.0001, st); g.gain.linearRampToValueAtTime(peak, st + a); g.gain.setTargetAtTime(0.0001, st + a, 1 / Math.max(.5, +l.decay || 8));
+    const a = +l.attack || .004; g.gain.setValueAtTime(0.0001, st); g.gain.linearRampToValueAtTime((+l.gain || .5) * .8, st + a); g.gain.setTargetAtTime(0.0001, st + a, 1 / Math.max(.5, +l.decay || 8));
     src.start(st); src.stop(st + d + .05);
   }
 }
-function blip(ac, t, f) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f; o.connect(g); g.connect(ac.destination); const s = ac.currentTime + t; g.gain.setValueAtTime(.3, s); g.gain.exponentialRampToValueAtTime(.001, s + .25); o.start(s); o.stop(s + .3); }
 
-// ------------------------------------------------------------------ starters for new items (documented contracts)
+// ------------------------------------------------------------------ قوالب البداية للعناصر الجديدة
 const STARTERS = {
   scene: { roles: ['hero'], params: {}, css: '.X .title{color:var(--ink);font-family:var(--fh)}', code:
-`// Scene: draws one section of the ad. "api" gives you the data and helpers.
-// api.A = ad data (title, subtitle, hook, specs, price_text, end, cta, brand, url, labels)
-// api.text(node, text, {at}) animates text with the chosen text animation
-// api.product(node, {img, at}) shows the product with the chosen product animation
-// api.on((t, lt) => {...}) runs every frame. t = ad time, lt = time since this scene began.
+`// المشهد: يرسم جزءاً واحداً من الإعلان. api يوفّر البيانات والأدوات.
+// api.A: بيانات الإعلان (title, subtitle, hook, specs, price_text, end, cta, brand, url, labels)
+// api.text(node, text, {at}): يحرّك النص بحركة النص المختارة
+// api.product(node, {img, at}): يعرض المنتج بحركة المنتج المختارة
+// api.on((t, lt) => {...}): يعمل في كل إطار. t زمن الإعلان، lt الزمن منذ بداية المشهد
 const {A, el, text, product, s, d, on, sfx, fit} = api;
 const t1 = el('div', 'a big title'); t1.style.top = '300px';
 text(t1, A.title, {at: s + .3}); fit(t1, 96, 46, 14);
 const box = el('div', 'a'); Object.assign(box.style, {left: '140px', top: '560px', width: '800px', height: '900px'});
 product(box, {at: s + .1});
 sfx(s + .1, 'whoosh', .6);` },
-  text_fx: { params: { stagger: .07, dur: .5 }, code: `// n = one word (or line). q: 0→1 entering, x: 0→1 leaving, i = word index, P = params, t = time.\nconst e = eo(q);\nS(n, e * (1 - x), \`translateY(\${(1 - e) * 80}px) scale(\${.8 + .2 * e})\`);` },
-  product_fx: { params: { dur: .8 }, code: `// n = product wrapper. q: 0→1 entering, lt = seconds since it appeared, x: 0→1 leaving.\nconst e = back(q);\nS(n, cl(q * 3) * (1 - x), \`translateY(\${(1 - e) * 300 + Math.sin(lt * 2) * 12}px) scale(\${.7 + .3 * e})\`);` },
-  transition: { code: `// Return a function of time. c = the cut time, col = a colour from the palette. Cover the screen around c.\nconst {el} = api; const d = el('div', 'a'); Object.assign(d.style, {inset: 0, background: col});\nreturn t => { const a = eio(p(t, c - .3, .3)), b = eio(p(t, c, .3)); d.style.transform = \`translateX(\${(1 - a) * 1100 - b * 1100}px)\`; };` },
-  background: { code: `// Full-screen background behind every scene. Return a function of time for motion.\nconst {el, root} = api; root.style.background = 'linear-gradient(180deg,var(--acc),#000)';\nconst g = el('div', 'a'); Object.assign(g.style, {inset: 0, background: 'radial-gradient(circle at 50% 40%,var(--acc2),transparent 60%)', opacity: .5});\nreturn t => g.style.transform = \`scale(\${1 + .05 * Math.sin(t)})\`;` },
-  frame: { code: `// Drawn above the scenes (borders, bars, badges).\nconst {el} = api; const d = el('div', 'a'); Object.assign(d.style, {left: '30px', top: '30px', width: '1020px', height: '1860px', border: '4px solid var(--acc2)', borderRadius: '40px'});\nreturn t => d.style.opacity = .6 + .4 * Math.sin(t * 2);` },
-  overlay: { code: `// Visual effect on top of everything (particles, light, grain).\nconst {el} = api; const ps = [];\nfor (let i = 0; i < 30; i++) { const d = el('div', 'a'); Object.assign(d.style, {width: '8px', height: '8px', borderRadius: '50%', background: '#fff'}); ps.push([d, rnd(i) * 1080, rnd(i + 1) * 1920]); }\nreturn t => ps.forEach(([d, x, y], i) => d.style.transform = \`translate(\${x}px,\${(y - t * 100) % 1920}px)\`);` },
+  text_fx: { params: { stagger: .07, dur: .5 }, code: `// n: كلمة أو سطر. q من 0 إلى 1 أثناء الدخول، x من 0 إلى 1 أثناء الخروج، i رقم الكلمة، P المعاملات، t الزمن\nconst e = eo(q);\nS(n, e * (1 - x), \`translateY(\${(1 - e) * 80}px) scale(\${.8 + .2 * e})\`);` },
+  product_fx: { params: { dur: .8 }, code: `// n: غلاف المنتج. q من 0 إلى 1 أثناء الدخول، lt الثواني منذ ظهوره، x من 0 إلى 1 أثناء الخروج\nconst e = back(q);\nS(n, cl(q * 3) * (1 - x), \`translateY(\${(1 - e) * 300 + Math.sin(lt * 2) * 12}px) scale(\${.7 + .3 * e})\`);` },
+  transition: { code: `// أعِد دالة للزمن. c لحظة الانتقال، col لون من ألوان الإعلان. غطِّ الشاشة حول اللحظة c\nconst {el} = api; const d = el('div', 'a'); Object.assign(d.style, {inset: 0, background: col});\nreturn t => { const a = eio(p(t, c - .3, .3)), b = eio(p(t, c, .3)); d.style.transform = \`translateX(\${(1 - a) * 1100 - b * 1100}px)\`; };` },
+  background: { code: `// خلفية كاملة خلف جميع المشاهد. أعِد دالة للزمن للحركة\nconst {el, root} = api; root.style.background = 'linear-gradient(180deg,var(--acc),#000)';\nconst g = el('div', 'a'); Object.assign(g.style, {inset: 0, background: 'radial-gradient(circle at 50% 40%,var(--acc2),transparent 60%)', opacity: .5});\nreturn t => g.style.transform = \`scale(\${1 + .05 * Math.sin(t)})\`;` },
+  frame: { code: `// يُرسم فوق المشاهد (حدود، أشرطة، شارات)\nconst {el} = api; const d = el('div', 'a'); Object.assign(d.style, {left: '30px', top: '30px', width: '1020px', height: '1860px', border: '4px solid var(--acc2)', borderRadius: '40px'});\nreturn t => d.style.opacity = .6 + .4 * Math.sin(t * 2);` },
+  overlay: { code: `// مؤثر بصري فوق كل شيء (جزيئات، إضاءة، حبيبات)\nconst {el} = api; const ps = [];\nfor (let i = 0; i < 30; i++) { const d = el('div', 'a'); Object.assign(d.style, {width: '8px', height: '8px', borderRadius: '50%', background: '#fff'}); ps.push([d, rnd(i) * 1080, rnd(i + 1) * 1920]); }\nreturn t => ps.forEach(([d, x, y]) => d.style.transform = \`translate(\${x}px,\${(y - t * 100) % 1920}px)\`);` },
   sound: { kind: 'synth', replaces: 'whoosh', layers: [{ wave: 'noise', dur: .4, attack: .2, decay: 6, gain: .5, lp: .3 }] },
   font: { family: '', faces: [] }, icon: { keywords: [], svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>' },
   graphic: { svg: '<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"><circle cx="100" cy="100" r="90" fill="currentColor"/></svg>' },
@@ -274,136 +262,179 @@ sfx(s + .1, 'whoosh', .6);` },
     scenes: { hook: { scene: 'sc-hook-big', text_fx: 'tx-rise', product_fx: 'pr-float' }, hero: { scene: 'sc-hero-center', text_fx: 'tx-rise', product_fx: 'pr-float' }, specs: { scene: 'sc-specs-chips', text_fx: 'tx-pop', product_fx: 'pr-float' }, price: { scene: 'sc-price-card', text_fx: 'tx-pop', product_fx: 'pr-float' }, cta: { scene: 'sc-cta-button', text_fx: 'tx-rise', product_fx: 'pr-float' } } },
 };
 
-// ------------------------------------------------------------------ pages
-const main = () => $('#main');
-function hero(title, sub, back) {
-  return `<div class="hero"><div class="top">${back ? `<a class="back" href="${back}">←</a>` : ''}<div class="grow"><h1>${esc(title)}</h1>${sub ? `<p>${esc(sub)}</p>` : ''}</div></div></div>`;
+// ------------------------------------------------------------------ القائمة الجانبية
+function sidebar(active) {
+  const cnt = g => IDX ? (IDX.items || []).filter(e => g.types.includes(e.type)).length : '';
+  $('#side').innerHTML = `<div class="brand"><img src="logo.png" alt=""><div><b>استوديو المكتبات</b><span>المصباح إعلانات</span></div></div>
+  <nav class="nav">
+    <a href="#" class="${active === 'home' ? 'on' : ''}"><span class="ico">⌂</span>نظرة عامة</a>
+    <div class="sec">المكتبات</div>
+    ${GROUPS.map(g => `<a href="#lib/${g.key}" class="${active === g.key ? 'on' : ''}"><span class="ico">${g.ico}</span>${g.name}<span class="cnt">${cnt(g)}</span></a>`).join('')}
+    <div class="sec">الأدوات</div>
+    <a href="#import" class="${active === 'import' ? 'on' : ''}"><span class="ico">⭳</span>استيراد</a>
+    <a href="#export" class="${active === 'export' ? 'on' : ''}"><span class="ico">⭱</span>تصدير</a>
+    <a href="#settings" class="${active === 'settings' ? 'on' : ''}"><span class="ico">⚙</span>إعدادات الاتصال</a>
+    <a href="./index.html"><span class="ico">↩</span>العودة إلى التطبيق</a>
+  </nav>
+  <div class="who">${cfg.owner ? `متصل بالمستودع<br><span class="code-id">${esc(cfg.owner)}/${esc(cfg.repo)}</span>` : 'غير متصل'}</div>`;
 }
-function iconOf(e) {
-  if (e.type === 'ad') return '🎬'; if (e.type === 'scene') return '▣'; if (e.type === 'text_fx') return 'Aa'; if (e.type === 'product_fx') return '◈'; if (e.type === 'transition') return '⇄';
-  if (e.type === 'background') return '▦'; if (e.type === 'frame') return '▢'; if (e.type === 'overlay') return '✦'; if (e.type === 'sound') return '♪'; if (e.type === 'font') return 'ع';
-  return '◆';
-}
-const st = { group: 'ads', q: '', ind: '', tag: '', type: '', page: 1 };
 
-async function home() {
-  main().innerHTML = hero('Creative Studio', 'Libraries that feed the motion-graphics engine', './index.html#settings') + '<div class="busy"><div class="spin"></div>Loading the libraries…</div>';
-  await loadIndex();
-  const g = GROUPS.find(x => x.key === st.group) || GROUPS[0];
-  let list = (IDX.items || []).filter(e => g.types.includes(e.type));
-  const tagCount = {}; list.forEach(e => (e.tags || []).forEach(t => tagCount[t] = (tagCount[t] || 0) + 1));
-  const topTags = Object.entries(tagCount).sort((a, b) => b[1] - a[1]).slice(0, 14).map(x => x[0]);
+// ------------------------------------------------------------------ نظرة عامة
+async function homePage() {
+  frame('نظرة عامة', 'استوديو المكتبات الإبداعية');
+  content().innerHTML = loading('جارٍ تحميل المكتبات…');
+  await loadIndex(); sidebar('home');
+  const items = IDX.items || [];
+  const byInd = INDUSTRIES.map(([k, n]) => [n, items.filter(e => e.type === 'ad' && (e.industry || []).includes(k)).length]);
+  const mx = Math.max(1, ...byInd.map(x => x[1]));
+  const own = items.filter(e => (e.src || '').includes('/items/')).length;
+  const recent = items.filter(e => e.updated).sort((a, b) => (b.updated || '').localeCompare(a.updated || '')).slice(0, 8);
+  frame('نظرة عامة', 'استوديو المكتبات الإبداعية', '<a class="btn" href="#new">+ إضافة عنصر</a>');
+  content().innerHTML = `
+  <div class="stats">${GROUPS.map(g => `<div class="stat" data-go="#lib/${g.key}"><div class="n">${num(items.filter(e => g.types.includes(e.type)).length)}</div><div class="t">${g.name}</div><div class="d">${g.desc}</div></div>`).join('')}</div>
+  <div class="two">
+    <div class="card"><h3>قوالب الإعلانات حسب المجال</h3><div class="bars">${byInd.map(([n, c]) => `<div class="b"><span>${n}</span><div class="tr"><div class="fl" style="width:${c / mx * 100}%"></div></div><b>${num(c)}</b></div>`).join('')}</div></div>
+    <div class="card"><h3>ملخص المكتبة</h3>
+      <table><tr><td>إجمالي العناصر</td><td><b>${num(items.length)}</b></td></tr><tr><td>عناصر أضفتها أو عدّلتها</td><td><b>${num(own)}</b></td></tr><tr><td>آخر تحديث للفهرس</td><td><b>${esc((IDX.updated || '').slice(0, 16).replace('T', ' '))}</b></td></tr></table>
+      <div class="hint" style="margin:14px 0 0">يركّب المحرك كل إعلان من هذه المكتبات تلقائياً، ويختار ما يناسب مجال المنتج ونبرة النص. تُضبط طريقة التركيب من إعدادات التطبيق.</div>
+      <div class="row" style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><a class="btn sec" href="#import">استيراد حزمة</a><a class="btn sec" href="#export">تصدير المكتبة</a><button class="btn sec" id="reidx">إعادة بناء الفهرس</button></div>
+    </div>
+  </div>
+  <div class="card tbl"><div style="padding:16px 18px 6px"><h3 style="margin:0">آخر التعديلات</h3></div>${recent.length ? table(recent) : '<div class="empty">لا توجد تعديلات بعد.</div>'}</div>`;
+  $$('[data-go]').forEach(b => b.onclick = () => location.hash = b.dataset.go);
+  bindRows(); $('#reidx').onclick = reindex;
+}
+async function reindex() { try { await dispatch('lib_index'); toast('بدأت إعادة بناء الفهرس، وتستغرق قرابة دقيقة.'); } catch (e) { toast(e.message, 1); } }
+
+// ------------------------------------------------------------------ صفحة المكتبة
+const LS = {};
+function table(list) {
+  return `<table><thead><tr><th style="width:44px"></th><th>الاسم</th><th class="hide-sm">المعرّف</th><th>النوع</th><th class="hide-sm">المجالات / الأجزاء</th><th class="hide-sm">الأسلوب</th><th>المصدر</th><th class="hide-sm">آخر تحديث</th></tr></thead><tbody>
+  ${list.map(e => `<tr class="row" data-id="${esc(e.id)}"><td><span class="ti">${(GROUPS.find(g => g.types.includes(e.type)) || {}).ico || '◆'}</span></td>
+    <td class="nm"><b>${esc(nameOf(e))}</b>${e.name_en && e.name_en !== e.name ? `<small>${esc(e.name_en)}</small>` : ''}</td>
+    <td class="hide-sm"><span class="code-id">${esc(e.id)}</span></td><td>${TYPE_AR[e.type]}</td>
+    <td class="hide-sm">${e.roles ? e.roles.map(r => `<span class="tag">${ROLE_AR[r]}</span>`).join('') : (e.industry || []).map(i => `<span class="tag">${indName(i)}</span>`).join('') || '—'}</td>
+    <td class="hide-sm">${(e.tags || []).slice(0, 3).map(t => `<span class="tag">${esc(t)}</span>`).join('') || '—'}</td>
+    <td>${e.legacy ? '<span class="badge leg">أصلي</span>' : (e.src || '').includes('/items/') ? '<span class="badge own">مخصص</span>' : '<span class="badge core">أساسي</span>'}</td>
+    <td class="hide-sm">${esc(e.updated || '—')}</td></tr>`).join('')}</tbody></table>`;
+}
+function bindRows() { $$('tr.row').forEach(r => r.onclick = () => location.hash = '#item/' + r.dataset.id); }
+
+async function libPage(key) {
+  const g = GROUPS.find(x => x.key === key) || GROUPS[0];
+  const st = LS[key] = LS[key] || { q: '', ind: '', tag: '', type: '', page: 1 };
+  frame(g.name, `<a href="#">الاستوديو</a> / المكتبات`);
+  content().innerHTML = loading();
+  await loadIndex(); sidebar(g.key);
+  let all = (IDX.items || []).filter(e => g.types.includes(e.type));
+  const tagCount = {}; all.forEach(e => (e.tags || []).forEach(t => tagCount[t] = (tagCount[t] || 0) + 1));
+  const tags = Object.entries(tagCount).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  let list = all;
   if (st.type) list = list.filter(e => e.type === st.type);
   if (st.ind) list = list.filter(e => (e.industry || []).includes(st.ind) || (e.tags || []).includes(IND_AR[st.ind]));
   if (st.tag) list = list.filter(e => (e.tags || []).includes(st.tag));
-  if (st.q) { const q = st.q.toLowerCase(); list = list.filter(e => [e.id, e.name, e.name_en, e.desc, ...(e.tags || []).map(tagEn), ...(e.tags || [])].join(' ').toLowerCase().includes(q)); }
-  const shown = list.slice(0, st.page * PAGE);
-  main().innerHTML = hero('Creative Studio', `${IDX.count || IDX.items.length} items across 8 libraries`, './index.html#settings') + `
-  <div class="libs">${GROUPS.map(x => `<button class="lib ${x.key === g.key ? 'on' : ''}" data-g="${x.key}"><span class="n">${(IDX.items || []).filter(e => x.types.includes(e.type)).length}</span><b>${x.name}</b><span class="mut small">${x.desc}</span></button>`).join('')}</div>
-  <div class="card">
-    <div class="row"><input type="text" id="q" placeholder="Search ${esc(g.name.toLowerCase())}…" value="${esc(st.q)}"><button class="btn" id="new" style="width:auto;white-space:nowrap">+ New</button></div>
-    ${g.types.length > 1 ? `<div class="tabs" id="types"><button data-t="" class="${!st.type ? 'on' : ''}">All</button>${g.types.map(t => `<button data-t="${t}" class="${st.type === t ? 'on' : ''}">${TYPE_EN[t]}</button>`).join('')}</div>` : ''}
-    ${['ads', 'scenes', 'frames', 'text', 'product', 'transitions', 'fx'].includes(g.key) ? `<div class="tabs" id="inds"><button data-i="" class="${!st.ind ? 'on' : ''}">All industries</button>${INDUSTRIES.map(([k, n]) => `<button data-i="${k}" class="${st.ind === k ? 'on' : ''}">${n}</button>`).join('')}</div>` : ''}
-    <div class="tabs" id="tags"><button data-tag="" class="${!st.tag ? 'on' : ''}">All styles</button>${topTags.map(t => `<button data-tag="${esc(t)}" class="${st.tag === t ? 'on' : ''}">${esc(tagEn(t))}</button>`).join('')}</div>
-    <div class="mut small">${list.length} result${list.length === 1 ? '' : 's'}</div>
-  </div>
-  <div class="grid">${shown.map(card).join('') || '<div class="empty">Nothing matches these filters.</div>'}</div>
-  ${list.length > shown.length ? '<button class="btn sec" id="more">Show more</button>' : ''}
-  <div class="card"><b>Library tools</b>
-    <div class="btns"><button class="btn sec" id="imp">Import</button><button class="btn sec" id="exp">Export ${st.q || st.tag || st.ind || st.type ? 'filtered' : 'this library'}</button></div>
-    <div class="btns"><button class="btn sec" id="expall">Export everything</button><button class="btn sec" id="reidx">Rebuild index</button></div>
-    <div class="mut small">Items are JSON files in <b>library/</b> of ${esc(cfg.owner)}/${esc(cfg.repo)}. Adding a file adds a template — no code changes needed.</div>
-  </div>`;
-  $$('[data-g]').forEach(b => b.onclick = () => { Object.assign(st, { group: b.dataset.g, type: '', tag: '', page: 1 }); home(); });
-  $$('#types [data-t]').forEach(b => b.onclick = () => { st.type = b.dataset.t; st.page = 1; home(); });
-  $$('#inds [data-i]').forEach(b => b.onclick = () => { st.ind = b.dataset.i; st.page = 1; home(); });
-  $$('#tags [data-tag]').forEach(b => b.onclick = () => { st.tag = b.dataset.tag; st.page = 1; home(); });
-  let tm; $('#q').oninput = e => { clearTimeout(tm); tm = setTimeout(() => { st.q = e.target.value; st.page = 1; home().then(() => { const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }); }, 350); };
-  $$('[data-id]').forEach(b => b.onclick = () => location.hash = '#item/' + b.dataset.id);
-  if ($('#more')) $('#more').onclick = () => { st.page++; home(); };
+  if (st.q) { const q = st.q.toLowerCase(); list = list.filter(e => [e.id, e.name, e.name_en, e.desc, ...(e.tags || [])].join(' ').toLowerCase().includes(q)); }
+  const pages = Math.max(1, Math.ceil(list.length / PAGE)); st.page = Math.min(st.page, pages);
+  const shown = list.slice((st.page - 1) * PAGE, st.page * PAGE);
+  frame(g.name, `<a href="#">الاستوديو</a> / المكتبات / ${g.name}`, `<button class="btn sec" id="expf">تصدير النتائج</button><button class="btn" id="new">+ إضافة ${g.types.length === 1 ? TYPE_AR[g.types[0]] : 'عنصر'}</button>`);
+  content().innerHTML = `
+  <div class="card"><div class="filters">
+    <input type="search" id="q" placeholder="ابحث بالاسم أو المعرّف أو الأسلوب…" value="${esc(st.q)}">
+    ${g.types.length > 1 ? `<select id="ft"><option value="">جميع الأنواع</option>${g.types.map(t => `<option value="${t}" ${st.type === t ? 'selected' : ''}>${TYPE_AR[t]}</option>`).join('')}</select>` : ''}
+    ${key !== 'assets' ? `<select id="fi"><option value="">جميع المجالات</option>${INDUSTRIES.map(([k, n]) => `<option value="${k}" ${st.ind === k ? 'selected' : ''}>${n}</option>`).join('')}</select>` : ''}
+    <select id="fg"><option value="">جميع الأساليب</option>${tags.map(t => `<option ${st.tag === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+    ${st.q || st.ind || st.tag || st.type ? '<button class="btn sec sm" id="clr">مسح الفلاتر</button>' : ''}
+  </div><div class="hint" style="margin:10px 0 0">${num(list.length)} عنصر من أصل ${num(all.length)}</div></div>
+  <div class="card tbl">${shown.length ? table(shown) : '<div class="empty">لا توجد عناصر مطابقة للفلاتر الحالية.</div>'}
+  ${pages > 1 ? `<div class="pager"><button data-p="${st.page - 1}" ${st.page === 1 ? 'disabled' : ''}>السابق</button>${Array.from({ length: pages }, (_, i) => i + 1).filter(p => p === 1 || p === pages || Math.abs(p - st.page) < 3).map(p => `<button data-p="${p}" class="${p === st.page ? 'on' : ''}">${num(p)}</button>`).join('')}<button data-p="${st.page + 1}" ${st.page === pages ? 'disabled' : ''}>التالي</button></div>` : ''}</div>`;
+  bindRows();
+  let tm; $('#q').oninput = e => { clearTimeout(tm); tm = setTimeout(() => { st.q = e.target.value; st.page = 1; libPage(key).then(() => { const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }); }, 350); };
+  if ($('#ft')) $('#ft').onchange = e => { st.type = e.target.value; st.page = 1; libPage(key); };
+  if ($('#fi')) $('#fi').onchange = e => { st.ind = e.target.value; st.page = 1; libPage(key); };
+  $('#fg').onchange = e => { st.tag = e.target.value; st.page = 1; libPage(key); };
+  if ($('#clr')) $('#clr').onclick = () => { Object.assign(st, { q: '', ind: '', tag: '', type: '', page: 1 }); libPage(key); };
+  $$('[data-p]').forEach(b => b.onclick = () => { st.page = +b.dataset.p; libPage(key); window.scrollTo(0, 0); });
+  $('#expf').onclick = () => exportItems(list.map(e => e.id), g.key);
   $('#new').onclick = async () => {
-    const t = g.types.length === 1 ? g.types[0] : (await sheet(`<b>New item</b><select id="t">${g.types.map(x => `<option value="${x}">${TYPE_EN[x]}</option>`).join('')}</select><div class="btns"><button class="btn sec" data-v="no">Cancel</button><button class="btn" data-v="yes">Create</button></div>`) || {}).t;
+    const t = g.types.length === 1 ? g.types[0] : (await modal(`<h4>إضافة عنصر جديد</h4><label class="f">النوع<select id="t">${g.types.map(x => `<option value="${x}">${TYPE_AR[x]}</option>`).join('')}</select></label><div class="row"><button class="btn" data-v="yes">متابعة</button><button class="btn sec" data-v="no">إلغاء</button></div>`) || {}).t;
     if (t) location.hash = '#new/' + t;
   };
-  $('#imp').onclick = importFlow;
-  $('#exp').onclick = () => exportItems(list.map(e => e.id), `${g.key}${st.tag ? '-' + slug(tagEn(st.tag)) : ''}`);
-  $('#expall').onclick = () => exportItems((IDX.items || []).map(e => e.id), 'misbah-library');
-  $('#reidx').onclick = async () => { await dispatch('lib_index'); toast('Rebuilding the index on GitHub. It takes about a minute.'); };
-}
-function card(e) {
-  const sw = e.type === 'ad' && e.palette ? '' : '';
-  return `<div class="it" data-id="${esc(e.id)}"><div class="ic">${iconOf(e)}</div><div class="grow"><div class="ttl">${esc(displayName(e))}</div>
-    <div class="mut small">${TYPE_EN[e.type]}${e.roles ? ' · ' + e.roles.map(r => ROLE_EN[r]).join(', ') : ''}${e.industry ? ' · ' + e.industry.map(i => (INDUSTRIES.find(x => x[0] === i) || [0, i])[1]).join(', ') : ''}</div>
-    <div>${(e.tags || []).slice(0, 4).map(t => `<span class="tg">${esc(tagEn(t))}</span>`).join('')}${e.legacy ? '<span class="tg">Original</span>' : ''}</div></div></div>`;
 }
 
-// ------------------------------------------------------------------ item page (view / edit / create)
+// ------------------------------------------------------------------ صفحة العنصر (عرض / تعديل / إنشاء)
 async function itemPage(id, newType) {
   await loadIndex();
-  let it, isNew = !!newType;
+  let it; const isNew = !!newType;
   if (isNew) it = { id: '', type: newType, name: '', name_en: '', tags: [], ...JSON.parse(JSON.stringify(STARTERS[newType] || {})) };
-  else { main().innerHTML = hero('Loading…', '', '#') + '<div class="busy"><div class="spin"></div>Opening the item…</div>'; it = await loadItem(id); if (!it) { main().innerHTML = hero('Not found', '', '#') + '<div class="empty">This item does not exist.</div>'; return; } it = JSON.parse(JSON.stringify(it)); }
-  const T = it.type, g = GROUPS.find(x => x.types.includes(T));
+  else { frame('جارٍ الفتح…', ''); content().innerHTML = loading('جارٍ فتح العنصر…'); it = await loadItem(id); if (!it) { frame('العنصر غير موجود', '<a href="#">الاستوديو</a>'); content().innerHTML = '<div class="card empty">لم يُعثر على هذا العنصر، وربما حُذف.</div>'; return; } it = JSON.parse(JSON.stringify(it)); }
+  const T = it.type, g = GROUPS.find(x => x.types.includes(T)); sidebar(g.key);
+  frame(isNew ? `إضافة ${TYPE_AR[T]}` : nameOf(it), `<a href="#">الاستوديو</a> / <a href="#lib/${g.key}">${g.name}</a> / ${isNew ? 'عنصر جديد' : `<span class="code-id">${esc(it.id)}</span>`}`);
   const canPreview = ['ad', 'scene', 'text_fx', 'product_fx', 'transition', 'background', 'frame', 'overlay', 'font'].includes(T);
-  const opts = (type, cur, none) => (none ? `<option value="">— none —</option>` : '') + ofType(type).filter(e => !e.legacy).map(e => `<option value="${esc(e.id)}" ${e.id === cur ? 'selected' : ''}>${esc(displayName(e))}</option>`).join('');
-  const multi = (type, cur, name) => `<div class="chk">${ofType(type).map(e => `<label><input type="checkbox" name="${name}" value="${esc(e.id)}" ${(cur || []).includes(e.id) ? 'checked' : ''}>${esc(displayName(e))}</label>`).join('')}</div>`;
-  const sceneOpts = (role, cur) => ofType('scene').filter(e => (e.roles || []).includes(role)).map(e => `<option value="${esc(e.id)}" ${e.id === cur ? 'selected' : ''}>${esc(displayName(e))}</option>`).join('');
-  main().innerHTML = hero(isNew ? `New ${TYPE_EN[T].toLowerCase()}` : displayName(it), isNew ? g.name : `${TYPE_EN[T]} · ${it.id}`, '#') + `
-  ${canPreview ? `<div class="card"><div class="pv" id="pv"></div><div class="pvbar"><button id="rp">↺ Replay</button><button id="pp">❚❚ Pause</button><button id="rf">⟳ Refresh with my edits</button></div><div class="mut small" style="text-align:center">Live preview with the same runtime the engine uses for real videos.</div></div>` : ''}
-  ${T === 'sound' ? `<div class="card"><button class="btn" id="play">▶ Play sound</button><div class="mut small">${it.kind === 'pack' ? 'A built-in sound pack. The engine uses it as the base kit for the ad.' : 'Browser approximation of the sound the engine will synthesise.'}</div></div>` : ''}
-  ${['icon', 'graphic'].includes(T) ? `<div class="card"><div class="svgbox"><div id="svgpv">${it.svg || ''}</div><div style="color:#ff2d55">${it.svg || ''}</div><div style="background:#111;color:#4fe3ff">${it.svg || ''}</div></div></div>` : ''}
-  ${it.legacy ? '<div class="card"><b>Original template</b><div class="mut">One of the six built-in templates. It can be enabled, disabled or tested, but its design lives in the engine code.</div></div>' : ''}
-  <div class="card">
-    <b>Details</b>
-    <div class="two"><label class="f">Name (English)<input type="text" id="name_en" value="${esc(it.name_en || '')}" placeholder="${esc(humanize(it.id) || 'e.g. Neon Price Box')}"></label>
-    <label class="f">Name (Arabic)<input type="text" id="name" dir="rtl" value="${esc(it.name || '')}"></label></div>
-    <label class="f">ID <span class="mut">${isNew ? 'lowercase letters, numbers and dashes — permanent' : 'permanent'}</span><input type="text" id="iid" value="${esc(it.id)}" ${isNew ? '' : 'disabled'} placeholder="${{ ad: 'ad-', scene: 'sc-', text_fx: 'tx-', product_fx: 'pr-', transition: 'tr-', background: 'bg-', frame: 'fr-', overlay: 'ov-', sound: 'snd-', font: 'font-', icon: 'ic-', graphic: 'gr-' }[T]}my-item"></label>
-    <label class="f">Style tags <span class="mut">comma-separated (Arabic or English)</span><input type="text" id="tags" value="${esc((it.tags || []).join(', '))}"></label>
-    ${['ad', 'scene'].includes(T) || it.industry ? `<div class="f"><b style="font-size:14px">Industries</b><div class="chk">${INDUSTRIES.map(([k, n]) => `<label><input type="checkbox" name="ind" value="${k}" ${(it.industry || []).includes(k) ? 'checked' : ''}>${n}</label>`).join('')}</div></div>` : ''}
-    ${T === 'scene' ? `<div class="f"><b style="font-size:14px">Ad sections this scene can fill</b><div class="chk">${ROLES.map(r => `<label><input type="checkbox" name="role" value="${r}" ${(it.roles || []).includes(r) ? 'checked' : ''}>${ROLE_EN[r]}</label>`).join('')}</div></div>` : ''}
-    <label class="f">Description<input type="text" id="desc" value="${esc(it.desc || '')}"></label>
-    ${['scene', 'text_fx', 'product_fx'].includes(T) ? `<label class="switch">Needs a dark background (glow / neon)<input type="checkbox" id="dark" ${it.dark_only ? 'checked' : ''}></label>` : ''}
+  const opts = (type, cur, none) => (none ? '<option value="">— بدون —</option>' : '') + ofType(type).filter(e => !e.legacy).map(e => `<option value="${esc(e.id)}" ${e.id === cur ? 'selected' : ''}>${esc(nameOf(e))}</option>`).join('');
+  const multi = (type, cur, name) => `<div class="chk scroll">${ofType(type).map(e => `<label><input type="checkbox" name="${name}" value="${esc(e.id)}" ${(cur || []).includes(e.id) ? 'checked' : ''}>${esc(nameOf(e))}</label>`).join('')}</div>`;
+  const sceneOpts = (role, cur) => ofType('scene').filter(e => (e.roles || []).includes(role)).map(e => `<option value="${esc(e.id)}" ${e.id === cur ? 'selected' : ''}>${esc(nameOf(e))}</option>`).join('');
+  const hasCode = 'code' in it && !it.legacy;
+  content().innerHTML = `<div class="edit"><div class="stack">
+  ${it.legacy ? '<div class="card"><h3>قالب أصلي</h3><div class="hint" style="margin:0">هذا أحد القوالب الستة الأصلية، وتصميمه مضمّن في المحرك. يمكن تفعيله أو تعطيله من إعدادات التطبيق، أو تجربته في إعلان حقيقي.</div></div>' : ''}
+  <div class="card"><h3>البيانات الأساسية</h3><div class="stack">
+    <div class="fg"><label class="f">الاسم<input type="text" id="name" value="${esc(it.name || '')}" placeholder="مثال: صندوق سعر نيون"></label>
+    <label class="f">الاسم بالإنجليزية <span class="m">اختياري</span><input type="text" id="name_en" dir="ltr" value="${esc(it.name_en || '')}"></label></div>
+    <div class="fg"><label class="f">المعرّف <span class="m">${isNew ? 'حروف إنجليزية صغيرة وأرقام وشرطات، ولا يمكن تغييره لاحقاً' : 'ثابت لا يتغير'}</span><input type="text" id="iid" dir="ltr" value="${esc(it.id)}" ${isNew ? '' : 'disabled'} placeholder="${PREFIX[T]}my-item"></label>
+    <label class="f">الأساليب <span class="m">مفصولة بفواصل، مثل: فخم، سينمائي</span><input type="text" id="tags" value="${esc((it.tags || []).join('، '))}"></label></div>
+    ${['ad', 'scene'].includes(T) || it.industry ? `<div class="f">المجالات المناسبة<div class="chk">${INDUSTRIES.map(([k, n]) => `<label><input type="checkbox" name="ind" value="${k}" ${(it.industry || []).includes(k) ? 'checked' : ''}>${n}</label>`).join('')}</div></div>` : ''}
+    ${T === 'scene' ? `<div class="f">أجزاء الإعلان التي يصلح لها المشهد<div class="chk">${ROLES.map(r => `<label><input type="checkbox" name="role" value="${r}" ${(it.roles || []).includes(r) ? 'checked' : ''}>${ROLE_AR[r]}</label>`).join('')}</div></div>` : ''}
+    <label class="f">الوصف<input type="text" id="desc" value="${esc(it.desc || '')}"></label>
+    ${['scene', 'text_fx', 'product_fx'].includes(T) ? `<label class="switch">يتطلب خلفية داكنة (عناصر متوهجة)<input type="checkbox" id="dark" ${it.dark_only ? 'checked' : ''}></label>` : ''}
+  </div></div>
+  ${T === 'ad' && !it.legacy ? `<div class="card"><h3>تركيبة القالب</h3><div class="hint">اختر لكل جزء من الإعلان المشهد وحركة النص وحركة المنتج، ثم الخلفية والإطار والخطوط والألوان والانتقالات والأصوات. لا حاجة لكتابة أي كود.</div>
+    <table class="roles"><tr><th>الجزء</th><th>المشهد</th><th>حركة النص</th><th>حركة المنتج</th></tr>${ROLES.map(r => { const s = (it.scenes || {})[r] || {}; return `<tr><td><b>${ROLE_AR[r]}</b></td><td><select data-r="${r}" data-k="scene">${sceneOpts(r, s.scene)}</select></td><td><select data-r="${r}" data-k="text_fx">${opts('text_fx', s.text_fx)}</select></td><td><select data-r="${r}" data-k="product_fx">${opts('product_fx', s.product_fx)}</select></td></tr>`; }).join('')}</table>
+    <div class="stack" style="margin-top:14px">
+    <div class="fg"><label class="f">الخلفية<select id="a_bg">${opts('background', it.bg)}</select></label><label class="f">الإطار<select id="a_frame">${opts('frame', it.frame, true)}</select></label></div>
+    <div class="fg"><label class="f">خط العناوين<select id="a_fh">${opts('font', (it.fonts || {}).head)}</select></label><label class="f">خط النصوص<select id="a_fb">${opts('font', (it.fonts || {}).body)}</select></label></div>
+    <div class="fg"><label class="f">اللون الأساسي<input type="color" id="a_acc" value="${esc((it.palette || {}).acc || '#3120ff')}" style="width:100%;height:42px;border:1px solid var(--line);border-radius:9px"></label><label class="f">اللون المساعد<input type="color" id="a_acc2" value="${esc((it.palette || {}).acc2 || '#4fe3ff')}" style="width:100%;height:42px;border:1px solid var(--line);border-radius:9px"></label></div>
+    <div class="f">الانتقالات (واحد لكل انتقال بين مشهدين)<div class="fg">${[0, 1, 2, 3].map(i => `<select data-tx="${i}">${opts('transition', (it.transitions || [])[i])}</select>`).join('')}</div></div>
+    <div class="f">المؤثرات البصرية${multi('overlay', it.overlays, 'ov')}</div>
+    <div class="f">المؤثرات الصوتية${multi('sound', it.sounds, 'snd')}</div>
+    <label class="f">نمط الموسيقى المجانية<select id="a_music">${[['trap', 'تراب'], ['house', 'هاوس'], ['khaleeji', 'خليجي'], ['lofi', 'لو-فاي']].map(([v, n]) => `<option value="${v}" ${it.music === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    </div></div>` : ''}
+  ${hasCode || (isNew && STARTERS[T] && 'code' in STARTERS[T]) ? `<div class="card"><h3>الكود</h3><div class="hint">كود JavaScript يشغّله محرك الفيديو. توضّح التعليقات في العنصر الجديد طريقة الكتابة.</div><textarea class="code" id="code" spellcheck="false">${esc(it.code || '')}</textarea>
+    ${['scene', 'background', 'frame', 'overlay', 'transition'].includes(T) ? `<div class="f" style="margin-top:14px">التنسيق (CSS) <span class="m">استخدم <code>.X</code> للإشارة إلى هذا العنصر حتى لا تتعارض التنسيقات</span><textarea class="code" id="css" spellcheck="false" style="min-height:100px">${esc(it.css || '')}</textarea></div>` : ''}
+    <div class="f" style="margin-top:14px">المعاملات (JSON)<textarea class="code" id="params" spellcheck="false" style="min-height:70px">${esc(JSON.stringify(it.params || {}, null, 1))}</textarea></div></div>` : ''}
+  ${['icon', 'graphic'].includes(T) ? `<div class="card"><h3>الرسم (SVG)</h3><textarea class="code" id="svg" spellcheck="false" style="min-height:140px">${esc(it.svg || '')}</textarea><div class="row" style="display:flex;gap:8px;margin-top:10px"><label class="btn sec">رفع ملف SVG<input type="file" id="svgf" accept=".svg,image/svg+xml" hidden></label></div>${T === 'icon' ? `<label class="f" style="margin-top:12px">كلمات المطابقة <span class="m">تظهر الأيقونة بجانب أي ميزة تحتوي هذه الكلمات</span><input type="text" id="kw" value="${esc((it.keywords || []).join('، '))}"></label>` : ''}</div>` : ''}
+  ${T === 'font' ? `<div class="card"><h3>ملفات الخط</h3><div class="stack"><label class="f">اسم العائلة<input type="text" id="family" dir="ltr" value="${esc(it.family || '')}"></label><div class="hint" style="margin:0">${(it.faces || []).map(f => `${esc(f.src.split('/').pop())} · الوزن ${f.weight}${f.range ? ' · عربي' : ''}`).join('<br>') || 'لم تُرفع ملفات بعد.'}</div>
+    <div class="fg"><label class="f">وزن الملفات المرفوعة<input type="number" id="fw" value="700"></label><label class="btn sec" style="align-self:end">رفع ملفات الخط (woff2 / ttf)<input type="file" id="fontf" accept=".woff2,.woff,.ttf,.otf" multiple hidden></label></div>
+    <label class="switch">خط عناوين فقط (لا يُستخدم للنصوص الطويلة)<input type="checkbox" id="disp" ${it.display_only ? 'checked' : ''}></label></div></div>` : ''}
+  ${T === 'sound' && it.kind !== 'pack' ? `<div class="card"><h3>وصفة الصوت</h3><div class="hint">طبقات من الأنواع noise / sine / square / saw / tri، مع انزلاق التردد (f0 إلى f1)، والبداية (attack)، والتلاشي (decay)، والمرشحات lp وhp (من 0 إلى 1)، والتشبع (drive). ويمكن بدلاً من ذلك رفع ملف صوتي مسجّل.</div>
+    <div class="stack"><label class="f">يحلّ محل الصوت المدمج<select id="repl">${[['', '— لا شيء (تستدعيه المشاهد بالمعرّف) —'], ['whoosh', 'هواء (whoosh)'], ['hit', 'ضربة (hit)'], ['hit_soft', 'ضربة خفيفة'], ['pop', 'فرقعة (pop)'], ['riser', 'تصاعد (riser)'], ['ding', 'رنّة (ding)'], ['shimmer', 'لمعان'], ['tick', 'نقرة (tick)']].map(([k, n]) => `<option ${it.replaces === k ? 'selected' : ''} value="${k}">${n}</option>`).join('')}</select></label>
+    <textarea class="code" id="layers" spellcheck="false">${esc(JSON.stringify(it.layers || [], null, 1))}</textarea>
+    <div class="row" style="display:flex;gap:8px"><label class="btn sec">رفع ملف صوتي (wav / mp3)<input type="file" id="sndf" accept="audio/*" hidden></label></div>${it.file ? `<div class="hint" style="margin:0">الملف: <span class="code-id">${esc(it.file)}</span></div>` : ''}</div></div>` : ''}
+  <div class="card"><h3>متقدم: ملف JSON الكامل</h3><textarea class="code" id="json" spellcheck="false" style="min-height:140px"></textarea><div style="margin-top:10px"><button class="btn sec" id="applyjson">تطبيق JSON على النموذج</button></div></div>
   </div>
-  ${T === 'ad' && !it.legacy ? `<div class="card"><b>Composition</b>
-    <div class="roles"><b></b><b>Scene</b><b>Text</b><b>Product</b>${ROLES.map(r => { const s = (it.scenes || {})[r] || {}; return `<span>${ROLE_EN[r]}</span><select data-r="${r}" data-k="scene">${sceneOpts(r, s.scene)}</select><select data-r="${r}" data-k="text_fx">${opts('text_fx', s.text_fx)}</select><select data-r="${r}" data-k="product_fx">${opts('product_fx', s.product_fx)}</select>`; }).join('')}</div>
-    <div class="two"><label class="f">Background<select id="a_bg">${opts('background', it.bg)}</select></label><label class="f">Frame<select id="a_frame">${opts('frame', it.frame, true)}</select></label></div>
-    <div class="two"><label class="f">Heading font<select id="a_fh">${opts('font', (it.fonts || {}).head)}</select></label><label class="f">Body font<select id="a_fb">${opts('font', (it.fonts || {}).body)}</select></label></div>
-    <div class="two"><label class="f">Primary colour<input type="color" id="a_acc" value="${esc((it.palette || {}).acc || '#3120ff')}" style="width:100%;height:44px"></label><label class="f">Accent colour<input type="color" id="a_acc2" value="${esc((it.palette || {}).acc2 || '#4fe3ff')}" style="width:100%;height:44px"></label></div>
-    <div class="f"><b style="font-size:14px">Transitions (one per cut)</b><div class="two">${[0, 1, 2, 3].map(i => `<select data-tx="${i}">${opts('transition', (it.transitions || [])[i])}</select>`).join('')}</div></div>
-    <div class="f"><b style="font-size:14px">Visual effects</b>${multi('overlay', it.overlays, 'ov')}</div>
-    <div class="f"><b style="font-size:14px">Sound</b>${multi('sound', it.sounds, 'snd')}</div>
-    <label class="f">Free music style<select id="a_music">${['trap', 'house', 'khaleeji', 'lofi'].map(m => `<option ${it.music === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
-  </div>` : ''}
-  ${'code' in it || STARTERS[T] && 'code' in STARTERS[T] ? `<div class="card"><b>Code</b><div class="mut small">JavaScript run by the renderer. See the comments in a new item for the contract.</div><textarea class="code" id="code" spellcheck="false">${esc(it.code || '')}</textarea>
-    ${['scene', 'background', 'frame', 'overlay', 'transition'].includes(T) ? `<b>CSS</b><div class="mut small">Use <code>.X</code> for “this item” so styles never collide.</div><textarea class="code" id="css" spellcheck="false" style="min-height:90px">${esc(it.css || '')}</textarea>` : ''}
-    <b>Parameters (JSON)</b><textarea class="code" id="params" spellcheck="false" style="min-height:60px">${esc(JSON.stringify(it.params || {}, null, 1))}</textarea></div>` : ''}
-  ${['icon', 'graphic'].includes(T) ? `<div class="card"><b>SVG</b><textarea class="code" id="svg" spellcheck="false">${esc(it.svg || '')}</textarea><label class="btn sec">Upload SVG file<input type="file" id="svgf" accept=".svg,image/svg+xml" hidden></label>${T === 'icon' ? `<label class="f">Match keywords <span class="mut">spec words that should show this icon</span><input type="text" id="kw" dir="auto" value="${esc((it.keywords || []).join(', '))}"></label>` : ''}</div>` : ''}
-  ${T === 'font' ? `<div class="card"><b>Font files</b><label class="f">Family name<input type="text" id="family" value="${esc(it.family || '')}"></label><div class="mut small">${(it.faces || []).map(f => `${esc(f.src.split('/').pop())} · ${f.weight}${f.range ? ' · Arabic' : ''}`).join('<br>') || 'No files yet.'}</div><label class="btn sec">Upload .woff2 / .ttf files<input type="file" id="fontf" accept=".woff2,.woff,.ttf,.otf" multiple hidden></label><label class="f">Weight of uploaded files<input type="number" id="fw" value="700"></label><label class="switch">Display font (headings only)<input type="checkbox" id="disp" ${it.display_only ? 'checked' : ''}></label></div>` : ''}
-  ${T === 'sound' && it.kind !== 'pack' ? `<div class="card"><b>Sound recipe</b><div class="mut small">Layers of noise / sine / square / saw / tri with sweeps (f0→f1), attack, decay, filters (lp/hp 0–1) and drive. Or upload a recorded file.</div><label class="f">Replaces built-in sound<select id="repl">${['', 'whoosh', 'hit', 'hit_soft', 'pop', 'riser', 'ding', 'shimmer', 'tick'].map(k => `<option ${it.replaces === k ? 'selected' : ''} value="${k}">${k || '— none (scenes call it by ID) —'}</option>`).join('')}</select></label><textarea class="code" id="layers" spellcheck="false">${esc(JSON.stringify(it.layers || [], null, 1))}</textarea><label class="btn sec">Upload a sound file (.wav / .mp3)<input type="file" id="sndf" accept="audio/*" hidden></label>${it.file ? `<div class="mut small">File: ${esc(it.file)}</div>` : ''}</div>` : ''}
-  <div class="card"><b>Advanced: full JSON</b><textarea class="code" id="json" spellcheck="false" style="min-height:120px"></textarea><button class="btn sec" id="applyjson">Apply JSON to the form</button></div>
-  <div class="card">
-    <div class="btns"><button class="btn" id="save">${isNew ? 'Create' : 'Save changes'}</button><button class="btn sec" id="try">Test in a real ad</button></div>
-    ${isNew ? '' : '<div class="btns"><button class="btn sec" id="dup">Duplicate</button><button class="btn sec" id="exp1">Export</button></div><button class="btn bad" id="del">Delete</button>'}
-    <div class="mut small">Saving writes one commit to GitHub. The next ads can use it straight away.</div>
-  </div>`;
-  const pending = {};       // uploads to commit with the item
+  <div class="side-sticky">
+    ${canPreview ? `<div class="card"><h3>المعاينة الحية</h3><div class="pv" id="pv"></div><div class="pvbar"><button class="btn sec sm" id="rp">إعادة التشغيل</button><button class="btn sec sm" id="pp">إيقاف مؤقت</button><button class="btn sec sm" id="rf">تحديث بالتعديلات</button></div><div class="hint" style="margin:10px 0 0;text-align:center">تعمل المعاينة بنفس محرك إنتاج الفيديو.</div></div>` : ''}
+    ${T === 'sound' ? `<div class="card"><h3>الاستماع</h3><button class="btn" id="play" style="width:100%">▶ تشغيل الصوت</button><div class="hint" style="margin:10px 0 0">${it.kind === 'pack' ? 'حزمة أصوات مدمجة يستخدمها المحرك أساساً لمؤثرات الإعلان.' : 'تقريب للصوت الذي سيولّده المحرك.'}</div></div>` : ''}
+    ${['icon', 'graphic'].includes(T) ? `<div class="card"><h3>المعاينة</h3><div class="svgbox"><div>${it.svg || ''}</div><div style="background:#ffe8ee;color:#ff2d55">${it.svg || ''}</div><div style="background:#111;color:#4fe3ff">${it.svg || ''}</div></div></div>` : ''}
+  </div></div>`;
+  $('#actions').innerHTML = `<div class="actions"><button class="btn" id="save">${isNew ? 'إنشاء العنصر' : 'حفظ التعديلات'}</button><button class="btn sec" id="try">تجربة في إعلان حقيقي</button><div class="sp"></div>${isNew ? '<a class="btn sec" href="#lib/' + g.key + '">إلغاء</a>' : '<button class="btn sec" id="dup">إنشاء نسخة</button><button class="btn sec" id="exp1">تصدير</button><button class="btn bad" id="del">حذف</button>'}</div>`;
+  const pending = {};
   $('#json').value = JSON.stringify(it, null, 1);
+  const split = v => v.split(/[,،]/).map(s => s.trim()).filter(Boolean);
   function collect() {
     const x = JSON.parse(JSON.stringify(it));
-    x.name_en = $('#name_en').value.trim(); x.name = $('#name').value.trim() || x.name_en;
+    x.name = $('#name').value.trim(); x.name_en = $('#name_en').value.trim(); if (!x.name) x.name = x.name_en;
     if (isNew) x.id = slug($('#iid').value) || slug(x.name_en);
-    x.tags = $('#tags').value.split(',').map(s => s.trim()).filter(Boolean);
-    const inds = $$('[name=ind]:checked').map(c => c.value); if ($$('[name=ind]').length) x.industry = inds;
+    x.tags = split($('#tags').value);
+    if ($$('[name=ind]').length) x.industry = $$('[name=ind]:checked').map(c => c.value);
     if (T === 'scene') x.roles = $$('[name=role]:checked').map(c => c.value);
     x.desc = $('#desc').value.trim();
     if ($('#dark')) { if ($('#dark').checked) x.dark_only = true; else delete x.dark_only; }
     if ($('#code')) x.code = $('#code').value;
     if ($('#css')) x.css = $('#css').value;
-    if ($('#params')) { try { x.params = JSON.parse($('#params').value || '{}'); } catch (e) { throw new Error('Parameters are not valid JSON.'); } }
+    if ($('#params')) { try { x.params = JSON.parse($('#params').value || '{}'); } catch (e) { throw new Error('المعاملات ليست بصيغة JSON صحيحة.'); } }
     if ($('#svg')) x.svg = $('#svg').value.trim();
-    if ($('#kw')) x.keywords = $('#kw').value.split(',').map(s => s.trim()).filter(Boolean);
+    if ($('#kw')) x.keywords = split($('#kw').value);
     if ($('#family')) { x.family = $('#family').value.trim(); if ($('#disp').checked) x.display_only = true; else delete x.display_only; }
-    if ($('#layers')) { try { x.layers = JSON.parse($('#layers').value || '[]'); } catch (e) { throw new Error('Sound layers are not valid JSON.'); } x.replaces = $('#repl').value || undefined; }
+    if ($('#layers')) { try { x.layers = JSON.parse($('#layers').value || '[]'); } catch (e) { throw new Error('طبقات الصوت ليست بصيغة JSON صحيحة.'); } x.replaces = $('#repl').value || undefined; }
     if (T === 'ad' && !x.legacy) {
       x.scenes = x.scenes || {}; $$('[data-r]').forEach(s => { x.scenes[s.dataset.r] = x.scenes[s.dataset.r] || {}; x.scenes[s.dataset.r][s.dataset.k] = s.value; });
       x.bg = $('#a_bg').value; x.frame = $('#a_frame').value || null; x.fonts = { head: $('#a_fh').value, body: $('#a_fb').value };
@@ -415,115 +446,150 @@ async function itemPage(id, newType) {
   }
   let ctl = null;
   const draftPreview = async x => { x.id = x.id || '__draft'; ITEM[x.id] = x; if (!byId(x.id)) IDX.items.push(entryOf(x, '__draft')); return preview($('#pv'), x); };
-  if (canPreview) { ctl = await (isNew ? draftPreview(collect()) : preview($('#pv'), it)).catch(e => { $('#pv').innerHTML = `<div class="empty" style="color:#fff">Preview unavailable: ${esc(e.message)}</div>`; }); }
+  if (canPreview) { try { ctl = await (isNew ? draftPreview(collect()) : preview($('#pv'), it)); } catch (e) { $('#pv').innerHTML = `<div class="empty" style="color:#fff">تعذّرت المعاينة: ${esc(e.message)}</div>`; } }
   if ($('#rp')) $('#rp').onclick = () => ctl && ctl.restart();
-  if ($('#pp')) $('#pp').onclick = () => { if (ctl) $('#pp').textContent = ctl.toggle() ? '▶ Play' : '❚❚ Pause'; };
+  if ($('#pp')) $('#pp').onclick = () => { if (ctl) $('#pp').textContent = ctl.toggle() ? 'تشغيل' : 'إيقاف مؤقت'; };
   if ($('#rf')) $('#rf').onclick = async () => { try { ctl = await draftPreview(collect()); } catch (e) { toast(e.message, 1); } };
   if ($('#play')) $('#play').onclick = () => { try { playSound(collect()); } catch (e) { toast(e.message, 1); } };
   if ($('#svg')) $('#svg').oninput = () => $$('.svgbox div').forEach(d => d.innerHTML = $('#svg').value);
   if ($('#svgf')) $('#svgf').onchange = async e => { const f = e.target.files[0]; if (f) { $('#svg').value = (await f.text()).replace(/<\?xml[^>]*>/, '').trim(); $('#svg').oninput(); } };
-  if ($('#fontf')) $('#fontf').onchange = async e => {
-    for (const f of e.target.files) { const b = new Uint8Array(await f.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); const path = `library/assets/fonts/${slug(f.name.replace(/\.[^.]+$/, ''))}.${f.name.split('.').pop().toLowerCase()}`; pending[path] = btoa(s); it.faces = (it.faces || []).concat([{ src: path, weight: +$('#fw').value || 700 }]); }
-    toast(`${e.target.files.length} file(s) ready. Save to upload.`);
-  };
-  if ($('#sndf')) $('#sndf').onchange = async e => { const f = e.target.files[0]; if (!f) return; const b = new Uint8Array(await f.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); const path = `library/assets/sounds/${slug(f.name.replace(/\.[^.]+$/, ''))}.${f.name.split('.').pop().toLowerCase()}`; pending[path] = btoa(s); it.kind = 'file'; it.file = path; toast('Sound file ready. Save to upload.'); };
-  $('#applyjson').onclick = () => { try { const x = JSON.parse($('#json').value); if (!isNew && x.id !== it.id) throw new Error('The ID cannot change. Use Duplicate instead.'); it = x; ITEM[it.id] = it; itemPage(it.id, isNew ? it.type : null); toast('Applied. Review, then save.'); } catch (e) { toast(e.message, 1); } };
+  if ($('#fontf')) $('#fontf').onchange = async e => { for (const f of e.target.files) { const path = `library/assets/fonts/${slug(f.name.replace(/\.[^.]+$/, ''))}.${f.name.split('.').pop().toLowerCase()}`; pending[path] = await fileB64(f); it.faces = (it.faces || []).concat([{ src: path, weight: +$('#fw').value || 700 }]); } toast(`جُهّز ${num(e.target.files.length)} ملف، وسيُرفع عند الحفظ.`); };
+  if ($('#sndf')) $('#sndf').onchange = async e => { const f = e.target.files[0]; if (!f) return; const path = `library/assets/sounds/${slug(f.name.replace(/\.[^.]+$/, ''))}.${f.name.split('.').pop().toLowerCase()}`; pending[path] = await fileB64(f); it.kind = 'file'; it.file = path; toast('جُهّز الملف الصوتي، وسيُرفع عند الحفظ.'); };
+  $('#applyjson').onclick = () => { try { const x = JSON.parse($('#json').value); if (!isNew && x.id !== it.id) throw new Error('لا يمكن تغيير المعرّف. استخدم «إنشاء نسخة» بدلاً من ذلك.'); ITEM[x.id] = x; if (isNew) { STARTERS[T] = x; itemPage(null, T); } else itemPage(x.id); toast('طُبّق الملف. راجع التعديلات ثم احفظ.'); } catch (e) { toast(e.message, 1); } };
   $('#save').onclick = async () => {
     let x; try { x = collect(); } catch (e) { return toast(e.message, 1); }
-    if (!x.id || !/^[a-z0-9][a-z0-9-]{1,60}$/.test(x.id)) return toast('Please enter a valid ID (lowercase letters, numbers, dashes).', 1);
-    if (isNew && byId(x.id) && byId(x.id).src !== '__draft') return toast('This ID already exists. Choose another one.', 1);
-    if (T === 'scene' && !(x.roles || []).length) return toast('Choose at least one ad section for this scene.', 1);
-    if (x.code) { try { new Function('api', 'n', 'q', 'x', 'i', 'P', 't', 'lt', 'c', 'col', x.code); } catch (e) { return toast('Code error: ' + e.message, 1); } }
-    $('#save').disabled = true; $('#save').textContent = 'Saving…';
+    if (!x.name) return toast('يرجى إدخال اسم العنصر.', 1);
+    if (!x.id || !/^[a-z0-9][a-z0-9-]{1,60}$/.test(x.id)) return toast('يرجى إدخال معرّف صحيح (حروف إنجليزية صغيرة وأرقام وشرطات).', 1);
+    if (isNew && byId(x.id) && byId(x.id).src !== '__draft') return toast('هذا المعرّف مستخدم مسبقاً، يرجى اختيار معرّف آخر.', 1);
+    if (T === 'scene' && !(x.roles || []).length) return toast('يرجى اختيار جزء واحد على الأقل من أجزاء الإعلان.', 1);
+    if (x.code) { try { new Function('api', 'n', 'q', 'x', 'i', 'P', 't', 'lt', 'c', 'col', x.code); } catch (e) { return toast('خطأ في الكود: ' + e.message, 1); } }
+    const b = $('#save'); b.disabled = true; b.textContent = 'جارٍ الحفظ…';
     try {
       if (Object.keys(pending).length) await commitFiles(Object.entries(pending).map(([path, base64]) => ({ path, base64 })), `studio: upload files for ${x.id}`);
-      IDX.items = IDX.items.filter(e => e.src !== '__draft');
-      await saveItems([x], `studio: ${isNew ? 'add' : 'update'} ${x.id}`); toast('Saved to the library.'); location.hash = '#item/' + x.id; if (!isNew) itemPage(x.id);
-    } catch (e) { toast(e.message, 1); $('#save').disabled = false; $('#save').textContent = isNew ? 'Create' : 'Save changes'; }
+      await saveItems([x], `studio: ${isNew ? 'add' : 'update'} ${x.id}`); toast('حُفظ العنصر في المكتبة، وأصبح متاحاً للإعلانات القادمة.');
+      if (isNew) location.hash = '#item/' + x.id; else itemPage(x.id);
+    } catch (e) { toast(e.message, 1); b.disabled = false; b.textContent = isNew ? 'إنشاء العنصر' : 'حفظ التعديلات'; }
   };
   $('#try').onclick = () => tryInAd(isNew ? null : it);
-  if ($('#dup')) $('#dup').onclick = async () => { const x = collect(); let n = 2; while (byId(`${x.id}-${n}`)) n++; x.id = `${x.id}-${n}`; x.name_en = (x.name_en || humanize(it.id)) + ' (copy)'; x.name = (x.name || '') + ' (نسخة)'; delete x.legacy; try { await saveItems([x], `studio: duplicate ${it.id}`); toast('Copy created.'); location.hash = '#item/' + x.id; } catch (e) { toast(e.message, 1); } };
+  if ($('#dup')) $('#dup').onclick = async () => { const x = collect(); let n = 2; while (byId(`${x.id}-${n}`)) n++; x.id = `${x.id}-${n}`; x.name = (x.name || '') + ' (نسخة)'; if (x.name_en) x.name_en += ' (copy)'; delete x.legacy; try { await saveItems([x], `studio: duplicate ${it.id}`); toast('أُنشئت نسخة من العنصر.'); location.hash = '#item/' + x.id; } catch (e) { toast(e.message, 1); } };
   if ($('#exp1')) $('#exp1').onclick = () => exportItems([it.id], it.id);
   if ($('#del')) $('#del').onclick = async () => {
-    const users = T !== 'ad' ? ofType('ad').length : 0;
-    if (!await confirmBox(`Delete “${displayName(it)}”? Ad templates that use it will receive a replacement part automatically.`, 'Delete')) return;
-    try { await removeItem(it); toast('Deleted.'); location.hash = '#'; } catch (e) { toast(e.message, 1); }
+    if (!await confirmBox(`حذف «${nameOf(it)}»؟`, 'القوالب التي تستخدم هذا العنصر ستأخذ بديلاً مناسباً تلقائياً.', 'حذف', true)) return;
+    try { await removeItem(it); toast('حُذف العنصر.'); location.hash = '#lib/' + g.key; } catch (e) { toast(e.message, 1); }
   };
 }
 
 async function tryInAd(it) {
-  if (!it) return toast('Save the item first.', 1);
+  if (!it) return toast('يرجى حفظ العنصر أولاً.', 1);
   let products = [];
-  try { const c = JSON.parse(await raw('data/catalog.json') || '{}'); products = Object.values(c.products || {}).slice(0, 200); } catch (e) { }
-  if (!products.length) return toast('No products synced yet. Sync products from Salla in the main app first.', 1);
-  const r = await sheet(`<b style="font-size:16px">Test in a real ad</b><div class="mut">The engine will make a complete ad with ${it.type === 'ad' ? 'this template' : 'this element'} and notify you when it is ready (3–5 minutes).</div>
-    <select id="pid">${products.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
-    <div class="btns"><button class="btn sec" data-v="no">Cancel</button><button class="btn" data-v="yes">Make the ad</button></div>`);
+  try { const c = JSON.parse(await raw('data/catalog.json') || '{}'); products = Object.values(c.products || {}).slice(0, 300); } catch (e) { }
+  if (!products.length) return toast('لا توجد منتجات متزامنة بعد. يرجى مزامنة المنتجات من سلة في التطبيق أولاً.', 1);
+  const r = await modal(`<h4>تجربة في إعلان حقيقي</h4><div class="hint" style="margin:0">سيصنع المحرك إعلاناً كاملاً ${it.type === 'ad' ? 'بهذا القالب' : 'يتضمن هذا العنصر'}، وستصلك إشعار عند جاهزيته خلال ٣ إلى ٥ دقائق.</div>
+    <label class="f">المنتج<select id="pid">${products.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
+    <div class="row"><button class="btn" data-v="yes">إنشاء الإعلان</button><button class="btn sec" data-v="no">إلغاء</button></div>`);
   if (!r || r.v !== 'yes') return;
-  const note = it.type === 'ad' ? `template=${it.id}` : `part=${it.id}`;
-  try { await dispatch('make_product', r.pid, note); toast('Started. You will get a notification when the ad is ready.'); } catch (e) { toast(e.message, 1); }
+  try { await dispatch('make_product', r.pid, it.type === 'ad' ? `template=${it.id}` : `part=${it.id}`); toast('بدأ إنشاء الإعلان، وسيصلك إشعار عند الانتهاء.'); } catch (e) { toast(e.message, 1); }
 }
 
-// ------------------------------------------------------------------ import / export
+// ------------------------------------------------------------------ الاستيراد والتصدير
 async function exportItems(ids, name) {
-  toast(`Preparing ${ids.length} item(s)…`);
-  const items = [];
-  for (const id of ids) { const it = await loadItem(id); if (it) items.push(it); }
-  const pack = { format: 'misbah-pack', version: 1, name, exported: new Date().toISOString(), items };
-  const text = JSON.stringify(pack, null, 1);
-  const r = await sheet(`<b style="font-size:16px">Export ${items.length} item(s)</b><div class="mut">A pack file can be imported into any Al Misbah Ads studio.</div>
-    <button class="btn" data-v="dl">Download file</button><button class="btn sec" data-v="copy">Copy to clipboard</button><button class="btn sec" data-v="repo">Save to the repository (library/exports)</button>`);
+  toast(`جارٍ تجهيز ${num(ids.length)} عنصر…`);
+  const items = []; for (const id of ids) { const it = await loadItem(id); if (it) items.push(it); }
+  const text = JSON.stringify({ format: 'misbah-pack', version: 1, name, exported: new Date().toISOString(), items }, null, 1);
+  const r = await modal(`<h4>تصدير ${num(items.length)} عنصر</h4><div class="hint" style="margin:0">يمكن استيراد ملف الحزمة في أي استوديو للمصباح إعلانات.</div>
+    <div class="row"><button class="btn" data-v="dl">تنزيل الملف</button><button class="btn sec" data-v="copy">نسخ إلى الحافظة</button><button class="btn sec" data-v="repo">حفظ في المستودع</button></div>`);
   if (!r) return;
   if (r.v === 'dl') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = `${slug(name) || 'library'}.misbah.json`; document.body.appendChild(a); a.click(); a.remove(); }
-  if (r.v === 'copy') { try { await navigator.clipboard.writeText(text); toast('Copied.'); } catch (e) { if (window.MisbahNative) { window.MisbahNative.postMessage(JSON.stringify({ type: 'copy', text })); toast('Copied.'); } else toast('Copy failed. Use download instead.', 1); } }
-  if (r.v === 'repo') { const path = `library/exports/${slug(name) || 'library'}-${new Date().toISOString().slice(0, 10)}.json`; try { await commitFiles([{ path, content: text }], `studio: export ${name}`); toast('Saved to ' + path); } catch (e) { toast(e.message, 1); } }
+  if (r.v === 'copy') { try { await navigator.clipboard.writeText(text); toast('نُسخ إلى الحافظة.'); } catch (e) { toast('تعذّر النسخ، يرجى استخدام التنزيل.', 1); } }
+  if (r.v === 'repo') { const path = `library/exports/${slug(name) || 'library'}-${new Date().toISOString().slice(0, 10)}.json`; try { await commitFiles([{ path, content: text }], `studio: export ${name}`); toast('حُفظ الملف في ' + path); } catch (e) { toast(e.message, 1); } }
 }
-const TYPES = ['ad', 'scene', 'text_fx', 'product_fx', 'transition', 'background', 'frame', 'overlay', 'sound', 'font', 'icon', 'graphic'];
-async function importFlow() {
-  const r = await sheet(`<b style="font-size:16px">Import</b><div class="mut">A pack exported from a studio (.json), a single item, or a list of items. You can also paste JSON.</div>
-    <label class="btn sec">Choose file<input type="file" id="f" accept=".json,application/json" hidden></label><textarea id="txt" class="code" placeholder="…or paste JSON here"></textarea>
-    <div class="btns"><button class="btn sec" data-v="no">Cancel</button><button class="btn" data-v="yes">Continue</button></div>`.replace('<input type="file" id="f"', '<input type="file" id="f" onchange="this.files[0].text().then(t=>document.getElementById(\'txt\').value=t)"'));
-  if (!r || r.v !== 'yes' || !r.txt) return;
-  let data; try { data = JSON.parse(r.txt); } catch (e) { return toast('This is not valid JSON.', 1); }
+async function exportPage() {
+  frame('تصدير', '<a href="#">الاستوديو</a> / الأدوات'); sidebar('export'); await loadIndex();
+  content().innerHTML = `<div class="card"><h3>تصدير المكتبات</h3><div class="hint">اختر المكتبات المراد تصديرها في ملف حزمة واحد، يمكن الاحتفاظ به نسخةً احتياطية أو استيراده في متجر آخر.</div>
+    <div class="chk">${GROUPS.map(g => `<label><input type="checkbox" name="eg" value="${g.key}" checked>${g.name}</label>`).join('')}</div>
+    <label class="switch" style="margin-top:14px">العناصر التي أضفتها أو عدّلتها فقط<input type="checkbox" id="onlyown"></label>
+    <div style="margin-top:14px"><button class="btn" id="go">تصدير</button></div></div>`;
+  $('#go').onclick = () => { const ks = $$('[name=eg]:checked').map(c => c.value), types = GROUPS.filter(g => ks.includes(g.key)).flatMap(g => g.types); let l = (IDX.items || []).filter(e => types.includes(e.type)); if ($('#onlyown').checked) l = l.filter(e => (e.src || '').includes('/items/')); if (!l.length) return toast('لا توجد عناصر للتصدير.', 1); exportItems(l.map(e => e.id), 'misbah-library'); };
+}
+async function importPage() {
+  frame('استيراد', '<a href="#">الاستوديو</a> / الأدوات'); sidebar('import'); await loadIndex();
+  content().innerHTML = `<div class="card"><h3>استيراد قوالب وعناصر</h3><div class="hint">يقبل الاستوديو ملف حزمة مُصدَّراً من الاستوديو، أو عنصراً واحداً، أو قائمة عناصر بصيغة JSON. الحزم الكبيرة تُحفظ في ملف واحد، فتستوعب المكتبة آلاف العناصر.</div>
+    <div class="stack"><label class="btn sec" style="align-self:flex-start">اختيار ملف<input type="file" id="f" accept=".json,application/json" hidden></label>
+    <textarea class="code" id="txt" placeholder="أو الصق محتوى JSON هنا" style="min-height:220px"></textarea>
+    <div><button class="btn" id="go">متابعة الاستيراد</button></div></div></div>`;
+  $('#f').onchange = async e => { const f = e.target.files[0]; if (f) $('#txt').value = await f.text(); };
+  $('#go').onclick = () => importData($('#txt').value);
+}
+async function importData(txt) {
+  if (!txt.trim()) return toast('يرجى اختيار ملف أو لصق محتوى.', 1);
+  let data; try { data = JSON.parse(txt); } catch (e) { return toast('المحتوى ليس بصيغة JSON صحيحة.', 1); }
   let items = Array.isArray(data) ? data : data.items || [data];
   const bad = items.filter(x => !x || !x.id || !TYPES.includes(x.type));
   items = items.filter(x => x && x.id && TYPES.includes(x.type)).map(x => ({ ...x, id: slug(x.id) || x.id }));
-  if (!items.length) return toast('No valid items were found (each needs an id and a known type).', 1);
+  if (!items.length) return toast('لم يُعثر على عناصر صالحة (كل عنصر يحتاج معرّفاً ونوعاً معروفاً).', 1);
   await loadIndex(true);
-  const clash = items.filter(x => byId(x.id));
-  let mode = 'replace';
+  const clash = items.filter(x => byId(x.id)); let mode = 'replace';
   if (clash.length) {
-    const c = await sheet(`<b style="font-size:16px">${clash.length} item(s) already exist</b><div class="mut">${clash.slice(0, 8).map(x => esc(x.id)).join(', ')}${clash.length > 8 ? '…' : ''}</div>
-      <button class="btn" data-v="replace">Replace existing</button><button class="btn sec" data-v="copy">Keep both (rename imported)</button><button class="btn sec" data-v="skip">Skip existing</button>`);
+    const c = await modal(`<h4>${num(clash.length)} عنصر موجود مسبقاً</h4><div class="hint code-id" style="margin:0">${clash.slice(0, 8).map(x => esc(x.id)).join('، ')}${clash.length > 8 ? '…' : ''}</div>
+      <div class="row"><button class="btn" data-v="replace">استبدال الموجود</button><button class="btn sec" data-v="copy">الاحتفاظ بالاثنين</button><button class="btn sec" data-v="skip">تخطي الموجود</button></div>`);
     if (!c) return; mode = c.v;
   }
   if (mode === 'skip') items = items.filter(x => !byId(x.id));
   if (mode === 'copy') items.forEach(x => { if (byId(x.id)) { let n = 2; while (byId(`${x.id}-${n}`) || items.some(y => y.id === `${x.id}-${n}`)) n++; x.id = `${x.id}-${n}`; } });
+  if (!items.length) return toast('لا توجد عناصر جديدة للاستيراد.');
   const codeItems = items.filter(x => x.code);
-  if (codeItems.length && !await confirmBox(`${codeItems.length} imported item(s) contain code that will run while videos are rendered. Import only packs from sources you trust.`, 'I trust this source')) return;
+  if (codeItems.length && !await confirmBox('تنبيه أمني', `يحتوي ${num(codeItems.length)} عنصر على كود يُشغَّل أثناء إنتاج الفيديو. يُنصح باستيراد الحزم من مصادر موثوقة فقط.`, 'المصدر موثوق، متابعة')) return;
   try {
-    toast(`Importing ${items.length} item(s)…`);
-    if (items.length > 5) {        // big imports become one pack file: one commit, fast, scales to thousands
+    toast(`جارٍ استيراد ${num(items.length)} عنصر…`);
+    if (items.length > 5) {
       const name = slug(data.name || 'import') || 'import', path = `library/packs/${name}-${Date.now().toString(36)}.json`;
       const idx = indexWith(items.map(x => ({ id: x.id, entry: entryOf(x, path) })));
       await commitFiles([{ path, content: JSON.stringify({ format: 'misbah-pack', version: 1, name: data.name || name, items }, null, 1) }, { path: 'library/index.json', content: JSON.stringify(idx) }], `studio: import ${items.length} items`);
       IDX = idx; PACK[path] = { items };
     } else await saveItems(items, `studio: import ${items.length} items`);
-    toast(`Imported ${items.length} item(s)${bad.length ? `, skipped ${bad.length} invalid` : ''}.`); home();
+    toast(`اكتمل استيراد ${num(items.length)} عنصر${bad.length ? `، وتُجوهل ${num(bad.length)} غير صالح` : ''}.`); location.hash = '#';
   } catch (e) { toast(e.message, 1); }
 }
 
-// ------------------------------------------------------------------ router
+// ------------------------------------------------------------------ الاتصال
+function loginPage(err) {
+  frame('الاتصال بالمستودع', 'استوديو المكتبات الإبداعية'); sidebar('settings');
+  content().innerHTML = `<div class="card login"><h3>الاتصال بمستودع المحرك على GitHub</h3><div class="hint">أدخل بيانات المستودع ومفتاح الوصول نفسه المستخدم في التطبيق. يُحفظ المفتاح على هذا المتصفح فقط.</div>
+    ${err ? `<div class="hint" style="color:var(--bad);margin:0 0 12px">${esc(err)}</div>` : ''}
+    <div class="stack"><label class="f">اسم الحساب<input type="text" id="o" dir="ltr" value="${esc(cfg.owner || '')}" placeholder="mesbah055666-lang"></label>
+    <label class="f">اسم المستودع<input type="text" id="r" dir="ltr" value="${esc(cfg.repo || 'almisbah-ads')}"></label>
+    <label class="f">مفتاح الوصول (Fine-grained token)<input type="password" id="k" dir="ltr" value="${esc(cfg.token || '')}"></label>
+    <div style="display:flex;gap:8px"><button class="btn" id="go">اتصال</button>${cfg.token ? '<button class="btn bad" id="out">تسجيل الخروج من هذا المتصفح</button>' : ''}</div></div></div>`;
+  $('#go').onclick = async () => {
+    const c = { owner: $('#o').value.trim(), repo: $('#r').value.trim(), token: $('#k').value.trim() };
+    if (!c.owner || !c.repo || !c.token) return toast('يرجى تعبئة جميع الحقول.', 1);
+    const old = cfg; cfg = c;
+    try { const r = await gh(repoPath()); if (!r) throw new Error('لم يُعثر على المستودع، أو لا يملك المفتاح صلاحية الوصول إليه.'); localStorage.setItem('misbah_cfg', JSON.stringify(cfg)); IDX = null; toast('تم الاتصال بنجاح.'); location.hash = '#'; route(); }
+    catch (e) { cfg = old; toast(e.message, 1); }
+  };
+  if ($('#out')) $('#out').onclick = () => { localStorage.removeItem('misbah_cfg'); cfg = {}; IDX = null; loginPage(); };
+}
+
+// ------------------------------------------------------------------ التوجيه
 async function route() {
   if (previewStop) { previewStop(); previewStop = null; }
-  if (!cfg.token) { main().innerHTML = hero('Creative Studio', 'Not connected') + '<div class="card"><div class="mut">Open the main app first and connect your GitHub repository. The studio uses the same connection.</div><a class="btn" href="./index.html">Open the app</a></div>'; return; }
-  const h = location.hash.slice(1);
+  $('#side').classList.remove('open');
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (!cfg.token || h === 'settings') return loginPage();
   try {
-    if (h.startsWith('item/')) await itemPage(decodeURIComponent(h.slice(5)));
+    if (h.startsWith('item/')) await itemPage(h.slice(5));
     else if (h.startsWith('new/')) await itemPage(null, h.slice(4));
-    else await home();
-  } catch (e) { main().innerHTML = hero('Creative Studio', '') + `<div class="card"><b>Something went wrong</b><div class="mut">${esc(e.message)}</div><button class="btn" onclick="location.reload()">Try again</button></div>`; }
+    else if (h === 'new') { await loadIndex(); const r = await modal(`<h4>إضافة عنصر جديد</h4><label class="f">النوع<select id="t">${TYPES.map(x => `<option value="${x}">${TYPE_AR[x]}</option>`).join('')}</select></label><div class="row"><button class="btn" data-v="yes">متابعة</button><button class="btn sec" data-v="no">إلغاء</button></div>`); location.hash = r && r.v === 'yes' ? '#new/' + r.t : '#'; }
+    else if (h.startsWith('lib/')) await libPage(h.slice(4));
+    else if (h === 'import') await importPage();
+    else if (h === 'export') await exportPage();
+    else await homePage();
+  } catch (e) {
+    if (/مفتاح GitHub/.test(e.message)) return loginPage(e.message);
+    frame('تعذّر التحميل', ''); content().innerHTML = `<div class="card"><h3>حدث خطأ</h3><div class="hint">${esc(e.message)}</div><button class="btn" onclick="location.reload()">إعادة المحاولة</button></div>`;
+  }
   window.scrollTo(0, 0);
 }
+$('#menu').onclick = () => $('#side').classList.toggle('open');
 window.addEventListener('hashchange', route);
 route();
