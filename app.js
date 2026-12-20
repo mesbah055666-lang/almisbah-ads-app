@@ -9,7 +9,14 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const num = n => Number(n || 0).toLocaleString('ar-SA');
 const DAYS = ['الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد'];
 const TPL = [['impact', 'صدمة', 'حماسي أزرق قوي'], ['studio', 'استوديو', 'فاتح وفخم'], ['neon', 'نيون', 'ليلي متوهج'], ['sale', 'تخفيضات', 'عروض صارخة'], ['magazine', 'مجلة', 'تحريري أنيق'], ['gallery', 'معرض', 'بطاقات تدور']];
-const tplName = k => (TPL.find(x => x[0] === k) || [k, k || '—'])[1];
+const tplName = k => k === 'compose' ? 'مُركّب من المكتبة' : (TPL.find(x => x[0] === k) || [k, k || '—'])[1];
+let LIBADS = null;
+async function libAds() {     // full ad templates from the creative library (library/index.json in your repo)
+  if (LIBADS) return LIBADS;
+  try { const r = await fetch(`${API}${repoPath()}/contents/library/index.json?ref=main`, { headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github.raw' } });
+    LIBADS = r.ok ? (await r.json()).items.filter(x => x.type === 'ad' && !x.legacy) : []; } catch (e) { LIBADS = []; }
+  return LIBADS;
+}
 const STATUS = { new: ['جديد', ''], making: ['يتجهّز', 'warn'], ready: ['بانتظار موافقتك', 'warn'], approved: ['موافق عليه', 'ok'],
   publishing: ['ينشر الحين', 'warn'], published: ['منشور', 'ok'], failed: ['فشل', 'bad'], skipped: ['فات موعده', 'bad'] };
 const ACTION_AR = { remix: 'تغيير الموسيقى', push_setup: 'تجهيز الإشعارات', push_test: 'إشعار تجربة', oauth: 'إكمال الربط', sync: 'تحديث المنتجات من سلة', add_url: 'إعلان من رابط', make: 'صنع الإعلان', redo: 'إعادة الإعلان', make_product: 'صنع إعلان لمنتج',
@@ -221,6 +228,7 @@ async function adPage(aid) {
    </div>
    ${canVid ? `<div class="card"><b>الموسيقى</b><div class="mut small">القالب: <b>${esc(tplName(m.template))}</b> · الفكرة: ${esc(((m.script || {}).angle) || '—')} · المؤثرات: ${esc({ punchy: 'قوية', soft: 'ناعمة', cinematic: 'سينمائية', retro: 'ريترو' }[m.sfx_pack] || '—')}</div><div class="mut small">الحالية: ${esc({ ai: 'موسيقى AI' }[m.music_used] || (String(m.music_used || '').startsWith('beat') ? 'إيقاع تلقائي (' + String(m.music_used).slice(6) + ')' : m.music_used) || 'بدون')} · المؤثرات: ${m.sfx ? 'موجودة' : 'بدون'}</div>
      <select id="mus"><option value="">يحمّل المقاطع…</option></select><button class="btn sec" id="remix">غيّر الموسيقى (دقيقة تقريباً)</button></div>` : ''}
+   ${m.composition && !m.composition.legacy ? `<div class="card"><b>تركيبة الإعلان</b><div class="mut small">${m.composition.base_name ? 'مبني على قالب «' + esc(m.composition.base_name) + '»' : 'مركّب من الصفر'} · ${esc({ mix: 'مزج من قوالب مختلفة', free: 'تركيب حر', whole: 'قالب كامل' }[m.composition.mode] || m.composition.mode || '')}${m.compose_why ? '<br>' + esc(m.compose_why) : ''}</div><a class="btn sec" href="studio.html">افتح استوديو المكتبات</a></div>` : ''}
    <div class="card"><b>نص المنشور على سناب</b><textarea id="cap" maxlength="160">${esc(m.caption || '')}</textarea><button class="btn sec" id="savecap">احفظ النص</button></div>
    ${vo.hook ? `<div class="card"><b>كلام المعلّق</b>${['hook', 'hero', 'specs', 'price', 'cta'].map(k => vo[k] ? `<div class="vo">${esc(vo[k])}</div>` : '').join('')}<div class="mut small">الصوت: ${esc({ elevenlabs: 'ElevenLabs', lahajati: 'لهجاتي', edge: 'المجاني' }[m.voice] || m.voice || '—')} · المدة ${num(Math.round(m.total || 0))} ثانية</div></div>` : ''}
    <div class="card"><div class="kv"><b>المنتج</b><a href="${esc(m.product.url)}" target="_blank" rel="noopener">${esc(m.product.name)}</a><b>السعر</b><span>${m.product.price ? num(m.product.price) + ' ر.س' : '—'}</span><b>المصدر</b><span>${esc({ url: 'رابط', catalog: 'من التصنيفات', picked: 'اخترته' }[m.source] || m.source)}</span></div>
@@ -244,7 +252,8 @@ async function adPage(aid) {
   on('savecap', async () => { const c = $('#cap').value.trim(); await updJSON(`ads/${aid}/meta.json`, x => { x.caption = c; }); toast('انحفظ'); });
   on('redo', async () => {
     let pickT = 'auto';
-    const shP = sheet('<b style="font-size:17px">أعد الإعلان</b><div class="mut small">القالب</div><select id="rtpl"><option value="auto">تلقائي (قالب مختلف)</option>' + TPL.map(([k, n]) => `<option value="${k}">${n}</option>`).join('') + '</select><textarea placeholder="ملاحظة (اختياري): مثلاً ركّز إنه مناسب للأطفال، وخلّ البداية أقوى"></textarea><div class="btns"><button class="btn sec" data-v="no">إلغاء</button><button class="btn" data-v="yes">أعد الإعلان</button></div>');
+    const LA = await libAds();
+    const shP = sheet('<b style="font-size:17px">أعد الإعلان</b><div class="mut small">القالب</div><select id="rtpl"><option value="auto">تلقائي (تركيبة جديدة من المكتبة)</option><optgroup label="قوالب المكتبة">' + LA.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('') + '</optgroup><optgroup label="القوالب الأصلية">' + TPL.map(([k, n]) => `<option value="${k}">${n}</option>`).join('') + '</optgroup></select><textarea placeholder="ملاحظة (اختياري): مثلاً ركّز إنه مناسب للأطفال، وخلّ البداية أقوى"></textarea><div class="btns"><button class="btn sec" data-v="no">إلغاء</button><button class="btn" data-v="yes">أعد الإعلان</button></div>');
     setTimeout(() => { const sel = $('#rtpl'); if (sel) sel.onchange = () => { pickT = sel.value; }; }, 50);
     const r = await shP;
     if (r && r.v === 'yes') { await dispatch('redo', aid, `template=${pickT} ${r.text}`.trim()); toast('يعيد الإعلان. يجيك إشعار أول ما يخلص'); }
@@ -312,6 +321,18 @@ async function settingsPage() {
     <div class="mut small">كل إعلان يطلع بقالب مختلف عن آخر إعلانين، وClaude يختار اللي يناسب المنتج. شيل علامة أي قالب ما تبيه.</div>
     ${TPL.map(([k, n, d]) => `<label class="cat"><input type="checkbox" class="tplc" value="${k}" ${(s.templates || TPL.map(x => x[0])).includes(k) ? 'checked' : ''}><span class="grow"><b>${n}</b> <span class="mut small">${d}</span></span></label>`).join('')}
     ${sw('transitions', 'انتقال مختلف بين كل مشهد (١٢ نوع)', s.transitions !== false)}
+   </div>
+   <h2>المكتبات الإبداعية</h2>
+   <div class="card">
+    <div class="mut small">المحرك يركّب كل إعلان من مكتبة فيها قوالب ومشاهد وحركات وخلفيات وانتقالات وأصوات. تقدر تضيف وتعدّل فيها من الاستوديو بدون أي كود.</div>
+    <a class="btn" href="studio.html">افتح استوديو المكتبات (Creative Studio)</a>
+    <b>طريقة التركيب</b>${seg('compose_mode', s.compose_mode || 'mix', [['mix', 'مزج'], ['free', 'حر'], ['whole', 'قالب كامل'], ['random', 'منوّع'], ['legacy', 'الأصلية']])}
+    <div class="mut small">مزج: يبدأ من قالب ويبدّل مشاهد وحركات من قوالب ثانية · حر: كل جزء ينختار لحاله · قالب كامل: زي ما تصمّم · الأصلية: القوالب الستة القديمة بس</div>
+    <label class="f">نسبة المزج<select id="mix_rate">${[['0.25', 'خفيف'], ['0.45', 'متوسط'], ['0.7', 'عالي']].map(([v, t]) => `<option value="${v}" ${String(s.mix_rate || 0.45) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label class="f">مجال المتجر<select id="industry">${[['auto', 'تلقائي حسب المنتج'], ['electronics', 'إلكترونيات'], ['sale', 'تخفيضات'], ['food', 'أغذية'], ['restaurant', 'مطاعم'], ['realestate', 'عقارات'], ['brand', 'علامة تجارية وفخامة'], ['cinematic', 'سينمائي'], ['modern', 'عصري']].map(([v, t]) => `<option value="${v}" ${(s.industry || 'auto') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <b>الألوان</b>${seg('palette_mode', s.palette_mode || 'mix', [['template', 'ألوان القالب'], ['mix', 'منوّعة'], ['store', 'ألوان متجري']])}
+    <label class="f">القوالب الأصلية تطلع<select id="legacy_share">${[['0', 'أبداً'], ['0.1', 'أحياناً'], ['0.3', 'كثير']].map(([v, t]) => `<option value="${v}" ${String(s.legacy_share ?? 0.1) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    ${sw('ai_compose', 'Claude يختار التركيبة حسب المنتج (إذا فيه مفتاح)', s.ai_compose !== false)}
    </div>
    <h2>الموسيقى والمؤثرات</h2>
    <div class="card">
@@ -392,6 +413,7 @@ async function settingsPage() {
         ['eleven_voice_ids', 'lahajati_voice_ids'].forEach(k => { x[k] = $('#' + k).value.split(/[\s,]+/).filter(Boolean); });
         x.eleven_voice_id = x.eleven_voice_ids[0] || ''; x.lahajati_voice_id = x.lahajati_voice_ids[0] || '';
         x.sfx_pack = $('#sfx_pack').value;
+        x.mix_rate = Number($('#mix_rate').value); x.legacy_share = Number($('#legacy_share').value); x.industry = $('#industry').value; x.ai_compose = $('#ai_compose').checked;
         ['salla_client_id', 'snap_client_id', 'snap_profile_id', 'eleven_model', 'lahajati_dialect_id', 'lahajati_performance_id', 'claude_model', 'brand', 'store_url', 'cta', 'delivery_note'].forEach(k => x[k] = $('#' + k).value.trim());
         ['prep_hours', 'repeat_after_days', 'music_volume'].forEach(k => x[k] = Number($('#' + k).value) || x[k]);
         ['paused', 'skip_out_of_stock', 'tamara', 'sfx', 'transitions'].forEach(k => x[k] = $('#' + k).checked);
