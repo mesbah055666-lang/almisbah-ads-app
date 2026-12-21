@@ -556,7 +556,7 @@ async function settingsPage() {
     const id = $('#' + prov + '_client_id').value.trim();
     if (!id) return toast('يرجى إدخال Client ID أولاً', 1);
     await updJSON('settings.json', x => { x[prov + '_client_id'] = id; if (prov === 'snap') x.snap_profile_id = $('#snap_profile_id').value.trim(); }); S = null;
-    const q = new URLSearchParams({ client_id: id, response_type: 'code', redirect_uri: REDIRECT(), state: prov,
+    const q = new URLSearchParams({ client_id: id, response_type: 'code', redirect_uri: REDIRECT(), state: prov + '-' + Math.random().toString(36).slice(2, 12),   // Salla needs a state of 8+ characters
       scope: prov === 'salla' ? 'offline_access' : 'snapchat-profile-api' });
     location.href = (prov === 'salla' ? 'https://accounts.salla.sa/oauth2/auth?' : 'https://accounts.snapchat.com/login/oauth2/authorize?') + q;
   };
@@ -689,8 +689,12 @@ async function pushCard() {
 // ------------------------------------------------------------------ router
 const REDIRECT = () => location.origin + location.pathname;
 async function finishConnect() {   // back from Salla / Snapchat with a one-time code
-  const q = new URLSearchParams(location.search), code = q.get('code'), prov = q.get('state') === 'snap' ? 'snap' : 'salla';   // Salla's own install link comes back without our state
-  if (!code || !['salla', 'snap'].includes(prov)) return;
+  const q = new URLSearchParams(location.search), code = q.get('code'), prov = (q.get('state') || '').startsWith('snap') ? 'snap' : 'salla';   // Salla's own install link comes back without our state
+  if (!code && q.get('error')) {   // the store refused: show why instead of silently going home
+    history.replaceState(null, '', REDIRECT() + '#settings');
+    return sheet(`<b style="font-size:17px">لم يكتمل الربط</b><div class="mut" dir="auto">${esc(q.get('error_description') || q.get('error'))}</div><div class="btns"><button class="btn" data-v="yes">حسناً</button></div>`);
+  }
+  if (!code) return;
   history.replaceState(null, '', REDIRECT() + '#settings');
   try { await dispatch('oauth', prov, JSON.stringify({ code, redirect: REDIRECT() })); toast('جارٍ إكمال الربط، وسيصلك إشعار خلال دقيقتين'); }
   catch (e) { toast(e.message, 1); }
@@ -698,12 +702,12 @@ async function finishConnect() {   // back from Salla / Snapchat with a one-time
 async function route() {
   const q0 = new URLSearchParams(location.search);
   if (!cfg.token && q0.get('code')) {   // the sign-in finished in the phone's browser instead of the app: hand the code to the app
-    const st = q0.get('state') === 'snap' ? 'snap' : 'salla', link = `misbah://app/connect/${st}/${encodeURIComponent(q0.get('code'))}`;
+    const st = (q0.get('state') || '').startsWith('snap') ? 'snap' : 'salla', link = `misbah://app/connect/${st}/${encodeURIComponent(q0.get('code'))}`;
     return paint(hero('المصباح إعلانات', '') + `<div class="card"><b>بقيت خطوة واحدة</b><div class="mut">وافقت على الربط في المتصفح. اضغط الزر لإكمال الربط داخل التطبيق.</div><a class="btn" href="${esc(link)}">إكمال الربط في التطبيق</a></div>`, 'setup');
   }
   if (!cfg.token) return setupPage();
   sendCfg();
-  if (location.search.includes('code=')) await finishConnect();
+  if (/[?&](code|error)=/.test(location.search)) await finishConnect();
   const [page, id, extra] = (location.hash || '#home').slice(1).split('/');
   if (page === 'connect' && id && extra) {   // code handed over from the browser
     history.replaceState(null, '', REDIRECT() + '#settings');
