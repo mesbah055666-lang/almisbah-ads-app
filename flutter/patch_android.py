@@ -189,7 +189,7 @@ src = Image.open('assets/icon.png').convert('RGBA')
 S = 1024
 src = src.resize((S, S), Image.LANCZOS)
 bg = Image.new('RGBA', (S, S), (255, 255, 255, 255))
-inner = src.resize((int(S * 0.70), int(S * 0.70)), Image.LANCZOS)
+inner = src.resize((int(S * 0.63), int(S * 0.63)), Image.LANCZOS)   # logo as big as the launcher allows
 bg.alpha_composite(inner, ((S - inner.width) // 2, (S - inner.height) // 2))
 bg.save('assets/icon_bg.png')
 Image.new('RGBA', (S, S), (0, 0, 0, 0)).save('assets/icon_fg.png')
