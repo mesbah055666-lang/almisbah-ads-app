@@ -93,3 +93,6 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .chipc{display:flex;align-items:center;gap:6px;border:1.5px solid var(--line);border-radius:12px;padding:7px 10px;font-size:13px;color:var(--tx)}
 .chipc:has(input:checked){border-color:var(--acc);background:var(--s2)}
+
+.phase .xjob{width:34px;height:34px;flex:none;border-radius:50%;border:1px solid var(--line);background:var(--s2);color:var(--bad,#d33);font-size:15px;line-height:1;padding:0;cursor:pointer}
+.phase .xjob:disabled{opacity:.5}

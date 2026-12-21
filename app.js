@@ -77,7 +77,7 @@ function sheet(html) {
     $$('[data-v]', d).forEach(b => b.onclick = () => { const f = $('textarea,input', d); d.remove(); res({ v: b.dataset.v, text: f ? f.value : '' }); });
   });
 }
-const ask = (msg, ok = 'أكمل', danger) => sheet(`<b style="font-size:17px">${esc(msg)}</b><div class="btns"><button class="btn sec" data-v="no">إلغاء</button><button class="btn ${danger ? 'bad' : ''}" data-v="yes">${esc(ok)}</button></div>`).then(r => r && r.v === 'yes');
+const ask = (msg, ok = 'أكمل', danger) => sheet(`<b style="font-size:17px">${esc(msg)}</b><div class="btns"><button class="btn sec" data-v="no">${danger ? 'رجوع' : 'إلغاء'}</button><button class="btn ${danger ? 'bad' : ''}" data-v="yes">${esc(ok)}</button></div>`).then(r => r && r.v === 'yes');
 
 // ------------------------------------------------------------------ GitHub
 const repoPath = () => `/repos/${cfg.owner}/${cfg.repo}`;
@@ -114,7 +114,19 @@ async function putJSON(path, obj, msg) {
   }
 }
 async function updJSON(path, fn, dflt = {}) { const cur = await getJSONfresh(path, dflt); CACHE.delete(path); const nw = fn(cur) || cur; await putJSON(path, nw); return nw; }
+// accepts #abc, abc, #aabbcc, aabbcc, rgb(1,2,3) and returns #aabbcc, or '' when it is not a colour
+const normHex = t => { t = String(t || '').trim(); let m = t.match(/^rgba?\(\s*(\d+)\D+(\d+)\D+(\d+)/i); if (m) return '#' + m.slice(1, 4).map(x => Math.min(255, +x).toString(16).padStart(2, '0')).join('');
+  t = t.replace(/^#/, ''); if (/^[0-9a-f]{3}$/i.test(t)) t = t.split('').map(c => c + c).join(''); if (/^[0-9a-f]{8}$/i.test(t)) t = t.slice(0, 6); return /^[0-9a-f]{6}$/i.test(t) ? '#' + t.toLowerCase() : ''; };
+const UNIQUE_ARG = ['add_url', 'add_text'];   // these differ by their link or text, so only the exact same request counts as a repeat
 async function dispatch(action, id = '', arg = '') {
+  const key = `${action}|${id}|${UNIQUE_ARG.includes(action) ? arg : ''}`, sent = JSON.parse(localStorage.getItem('misbah_sent') || '{}');
+  if (Date.now() - (sent[key] || 0) < 90e3) throw new Error('هذه العملية طُلبت قبل لحظات وهي قيد التنفيذ.');
+  if (!UNIQUE_ARG.includes(action)) {
+    const r = await gh(`${repoPath()}/actions/workflows/${WF}/runs?per_page=10`).catch(() => null);
+    const title = `${action} ${id}`.trim();
+    if (r && (r.workflow_runs || []).some(x => x.status !== 'completed' && (x.display_title || '').trim() === title)) throw new Error('هذه العملية قيد التنفيذ بالفعل. يمكنك متابعتها أو إلغاؤها من الصفحة الرئيسية.');
+  }
+  Object.keys(sent).forEach(k => Date.now() - sent[k] > 600e3 && delete sent[k]); sent[key] = Date.now(); localStorage.setItem('misbah_sent', JSON.stringify(sent));
   CACHE.clear();
   await gh(`${repoPath()}/actions/workflows/${WF}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { action, id: String(id), arg: String(arg) } }) });
   localStorage.setItem('misbah_kick', Date.now()); setTimeout(watchJobs, 4000); checkSoon();
@@ -193,7 +205,7 @@ function phaseHTML(p, run) {
   const stage = cur ? PHASE[cur.key] || 'التنفيذ' : run.status === 'queued' ? 'بانتظار جهاز متاح' : 'تجهيز بيئة العمل';
   const count = cur && cur.total ? ` · ${cur.done} من ${cur.total} إطار` : '';
   return `<div class="phase"><div class="row"><div class="spin"></div><div class="grow"><b>${esc(ACTION_AR[run.display_title.split(' ')[0]] || run.display_title)}</b>
-    <div class="mut small">${esc(stage)}${count} · ${t}</div></div><b class="pct">${pct}٪</b></div>
+    <div class="mut small">${esc(stage)}${count} · ${t}</div></div><b class="pct">${pct}٪</b><button class="xjob" data-cancel="${run.id}" title="إلغاء العملية" aria-label="إلغاء العملية">✕</button></div>
     <div class="bar"><i style="width:${Math.min(99, pct)}%"></i></div>
     <div class="steps">${keys.map((k, i) => `<span class="${i < idx ? 'done' : i === idx ? 'cur' : ''}">${esc(PHASE[k])}</span>`).join('')}</div></div>`;
 }
@@ -209,6 +221,12 @@ async function watchJobs() {
     box.innerHTML = parts.join('') +
       (!live.length && lastFail && lastFail.conclusion === 'failure' && Date.now() - new Date(lastFail.updated_at) < 3 * 3600e3 ?
         `<div class="busy" style="border-color:var(--bad)"><b style="color:var(--bad)">!</b><div class="grow"><b>تعذّر إكمال آخر عملية: ${esc(ACTION_AR[lastFail.display_title.split(' ')[0]] || lastFail.display_title)}</b><div class="mut small">يصلك السبب في الإشعار.</div></div></div>` : '');
+    $$('[data-cancel]', box).forEach(b => b.onclick = async () => {
+      const name = b.closest('.phase').querySelector('b').textContent;
+      if (!await ask(`إلغاء عملية «${name}»؟ سيتوقف تنفيذها ولن يُحفظ ما لم يكتمل.`, 'إلغاء العملية', true)) return;
+      b.disabled = true; b.textContent = '…';
+      try { await gh(`${repoPath()}/actions/runs/${b.dataset.cancel}/cancel`, { method: 'POST' }); localStorage.removeItem('misbah_sent'); toast('أُلغيت العملية.'); b.closest('.phase').style.opacity = .45; setTimeout(watchJobs, 3000); }
+      catch (e) { b.disabled = false; b.textContent = '✕'; toast('تعذّر الإلغاء: ' + e.message, 1); } });
     if (live.length || Date.now() - (+localStorage.getItem('misbah_kick') || 0) < 60e3) jobT = setTimeout(async () => { const was = !!$('#jobs .phase'); await watchJobs(); if (was && !$('#jobs .phase')) { CACHE.clear(); route(); } }, live.length ? 5000 : 8000);
   } catch (e) { /* offline: ignore */ }
 }
@@ -378,7 +396,8 @@ async function settingsPage() {
     <b>اللون الرئيسي</b>
     <div class="swatches" id="sw">${THEMES.map((t, i) => `<button data-i="${i}" title="${esc(t.name)}" style="background:linear-gradient(135deg,${t.vars['--acc']} 55%,${t.vars['--acc2']} 55%)" class="${(theme().name || THEMES[0].name) === t.name ? 'on' : ''}"></button>`).join('')}
      <label class="custom ${theme().name === 'مخصص' ? 'on' : ''}" title="لون مخصص" style="background:${theme().name === 'مخصص' ? esc(theme().custom) : 'conic-gradient(red,orange,yellow,lime,cyan,blue,magenta,red)'}"><input type="color" id="th_custom" value="${esc(theme().custom || '#3120ff')}"></label></div>
-    <div class="mut small">اختر لوناً جاهزاً أو اضغط الدائرة الملوّنة الأخيرة لاختيار أي لون تريده.</div>
+    <div class="mut small">اختر لوناً جاهزاً، أو اضغط الدائرة الملوّنة الأخيرة لاختيار أي لون، أو الصق كود اللون.</div>
+    <div class="row"><input type="text" id="th_hex" dir="ltr" maxlength="24" placeholder="#3120FF" value="${theme().name === 'مخصص' ? esc(theme().custom || '') : ''}" style="font-family:monospace;flex:1;min-width:0"><button class="btn sec" id="th_hexgo" style="width:auto;flex:none;white-space:nowrap;padding:0 18px">تطبيق</button></div>
     <label class="f">الخط<select id="th_font">${FONTS.map(f => `<option ${(theme().font || 'Tajawal') === f ? 'selected' : ''}>${f}</option>`).join('')}</select></label>
     ${sw('th_dark', 'الوضع الداكن', !!theme().dark)}
     <div class="mut small">يُحفظ المظهر على هذا الجهاز فقط.</div>
@@ -484,7 +503,9 @@ async function settingsPage() {
   $('#addt').onclick = () => { const v = $('#newt').value; if (v && !times.includes(v)) times.push(v); drawTimes(); };
   $$('#days button').forEach(b => b.onclick = () => { const d = +b.dataset.d; days = days.includes(d) ? days.filter(x => x !== d) : [...days, d]; drawDays(); });
   $$('#sw button').forEach(b => b.onclick = () => { $$('#sw button,#sw .custom').forEach(x => x.classList.remove('on')); b.classList.add('on'); applyTheme({ ...theme(), name: THEMES[+b.dataset.i].name }); });
-  $('#th_custom').oninput = e => { $$('#sw button').forEach(x => x.classList.remove('on')); const l = $('#sw .custom'); l.classList.add('on'); l.style.background = e.target.value; applyTheme({ ...theme(), name: 'مخصص', custom: e.target.value }); };
+  $('#th_hexgo').onclick = () => { const v = normHex($('#th_hex').value); if (!v) return toast('كود اللون غير صحيح. مثال صحيح: ‎#3120FF', 1); const c = $('#th_custom'); c.value = v; c.dispatchEvent(new Event('input')); toast('طُبّق اللون.'); };
+  $('#th_hex').onkeydown = e => { if (e.key === 'Enter') $('#th_hexgo').click(); };
+  $('#th_custom').oninput = e => { if ($('#th_hex')) $('#th_hex').value = e.target.value; $$('#sw button').forEach(x => x.classList.remove('on')); const l = $('#sw .custom'); l.classList.add('on'); l.style.background = e.target.value; applyTheme({ ...theme(), name: 'مخصص', custom: e.target.value }); };
   $('#th_font').onchange = e => applyTheme({ ...theme(), font: e.target.value });
   $('#th_dark').onchange = e => applyTheme({ ...theme(), dark: e.target.checked });
   $('#speech_speed').oninput = e => $('#spv').textContent = '×' + Number(e.target.value).toFixed(2);
