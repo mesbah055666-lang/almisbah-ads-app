@@ -558,7 +558,12 @@ async function settingsPage() {
     await updJSON('settings.json', x => { x[prov + '_client_id'] = id; if (prov === 'snap') x.snap_profile_id = $('#snap_profile_id').value.trim(); }); S = null;
     const q = new URLSearchParams({ client_id: id, response_type: 'code', redirect_uri: REDIRECT(), state: prov + '-' + Math.random().toString(36).slice(2, 12),   // Salla needs a state of 8+ characters
       scope: prov === 'salla' ? 'offline_access' : 'snapchat-profile-api' });
-    location.href = (prov === 'salla' ? 'https://accounts.salla.sa/oauth2/auth?' : 'https://accounts.snapchat.com/login/oauth2/authorize?') + q;
+    const url = (prov === 'salla' ? 'https://accounts.salla.sa/oauth2/auth?' : 'https://accounts.snapchat.com/login/oauth2/authorize?') + q;
+    if (NATIVE()) {   // sign in from the phone's browser (Google sign-in and saved passwords work there), then come back with one tap
+      if (!(await sheet(`<b style="font-size:17px">سيُفتح المتصفح لتسجيل الدخول</b><div class="mut">سجّل الدخول بحساب متجرك ووافق على الربط. بعدها تظهر لك صفحة فيها زر «إكمال الربط في التطبيق»، اضغطه ليرجعك هنا ويكمل الربط.</div><div class="btns"><button class="btn" data-v="yes">متابعة</button></div>`))) return;
+      return native({ type: 'open', url });
+    }
+    location.href = url;
   };
   $('#c_salla').onclick = () => connect('salla'); $('#c_snap').onclick = () => connect('snap');
   const showDiag = d => { if (!d || !$('#diagres')) return; $('#diagres').innerHTML = `آخر فحص: ${esc((d.time || '').replace('T', ' ').slice(0, 16))}<br>` + (d.checks || []).map(c => `<div style="margin-top:6px;color:${c.ok ? 'var(--ok)' : 'var(--bad)'}"><b>${c.ok ? '✓' : '✗'} ${esc(c.name)}</b><br><span class="mut small" style="direction:ltr;unicode-bidi:plaintext">${esc(c.msg)}</span></div>`).join(''); };
@@ -703,7 +708,7 @@ async function route() {
   const q0 = new URLSearchParams(location.search);
   if (!cfg.token && q0.get('code')) {   // the sign-in finished in the phone's browser instead of the app: hand the code to the app
     const st = (q0.get('state') || '').startsWith('snap') ? 'snap' : 'salla', link = `misbah://app/connect/${st}/${encodeURIComponent(q0.get('code'))}`;
-    return paint(hero('المصباح إعلانات', '') + `<div class="card"><b>بقيت خطوة واحدة</b><div class="mut">وافقت على الربط في المتصفح. اضغط الزر لإكمال الربط داخل التطبيق.</div><a class="btn" href="${esc(link)}">إكمال الربط في التطبيق</a></div>`, 'setup');
+    return paint(hero('المصباح إعلانات', '') + `<div class="card"><b>بقيت خطوة واحدة</b><div class="mut">تمت الموافقة على الربط. اضغط الزر ليفتح تطبيق المصباح إعلانات ويكمل الربط.</div><a class="btn" href="${esc(link)}">إكمال الربط في التطبيق</a><div class="mut small">إذا لم يفتح التطبيق، تأكد أنك ثبّت آخر نسخة منه.</div></div>`, 'setup');
   }
   if (!cfg.token) return setupPage();
   sendCfg();
