@@ -706,7 +706,7 @@ async function finishConnect() {   // back from Salla / Snapchat with a one-time
 }
 async function route() {
   const q0 = new URLSearchParams(location.search);
-  if (!cfg.token && q0.get('code')) {   // the sign-in finished in the phone's browser instead of the app: hand the code to the app
+  if (!cfg.token && q0.get('code') && /Android/i.test(navigator.userAgent)) {   // the sign-in finished in the phone's browser instead of the app: hand the code to the app
     const st = (q0.get('state') || '').startsWith('snap') ? 'snap' : 'salla', link = `misbah://app/connect/${st}/${encodeURIComponent(q0.get('code'))}`;
     return paint(hero('المصباح إعلانات', '') + `<div class="card"><b>بقيت خطوة واحدة</b><div class="mut">تمت الموافقة على الربط. اضغط الزر ليفتح تطبيق المصباح إعلانات ويكمل الربط.</div><a class="btn" href="${esc(link)}">إكمال الربط في التطبيق</a><div class="mut small">إذا لم يفتح التطبيق، تأكد أنك ثبّت آخر نسخة منه.</div></div>`, 'setup');
   }
