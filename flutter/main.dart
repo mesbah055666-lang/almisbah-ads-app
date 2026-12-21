@@ -66,7 +66,7 @@ class _ShellState extends State<Shell> {
       ..addJavaScriptChannel('MisbahNative', onMessageReceived: (m) => _onBridge(m.message))
       ..setNavigationDelegate(NavigationDelegate(
         onPageStarted: (_) => setState(() { _offline = false; }),
-        onPageFinished: (_) => setState(() { _splash = false; }),
+        onPageFinished: (_) { setState(() { _splash = false; }); _c.runJavaScript("window.misbahCaps = ['savevid']"); },   // what this version of the app can do
         onWebResourceError: (e) { if (e.isForMainFrame ?? true) setState(() { _offline = true; }); },
         onNavigationRequest: (req) {
           final u = Uri.parse(req.url);
@@ -136,6 +136,39 @@ class _ShellState extends State<Shell> {
           if (!await Gal.hasAccess()) await Gal.requestAccess();
           await Gal.putVideo(f.path, album: 'المصباح إعلانات');
           _toast('تم حفظ الفيديو في معرض الصور ✓');
+          break;
+        case 'savevid':    // the app downloads the video straight to a file, so big videos never pass through memory
+        {
+          final dir = await getTemporaryDirectory();
+          final name = (m['name'] as String? ?? 'misbah-ad.mp4').replaceAll(RegExp(r'[\\/:*?"<>|]'), '');
+          final f = File('${dir.path}/$name');
+          var ok = false;
+          try {
+            final http = HttpClient();
+            final rq = await http.getUrl(Uri.parse(m['url'] as String));
+            final tok = m['token'] as String? ?? '';
+            if (tok.isNotEmpty) rq.headers.set('Authorization', 'Bearer $tok');
+            rq.headers.set('Accept', 'application/vnd.github.raw');
+            final rs = await rq.close();
+            if (rs.statusCode != 200) throw 'HTTP ${rs.statusCode}';
+            final total = rs.contentLength; var got = 0, shown = -1;
+            final sink = f.openWrite();
+            await for (final chunk in rs) {
+              sink.add(chunk); got += chunk.length;
+              if (total > 0) { final pc = (got * 100 ~/ total) ~/ 10 * 10; if (pc != shown) { shown = pc; _c.runJavaScript('window.misbahSaveProgress && window.misbahSaveProgress($pc)'); } }
+            }
+            await sink.close(); http.close();
+            if (!await Gal.hasAccess()) await Gal.requestAccess();
+            await Gal.putVideo(f.path, album: 'المصباح إعلانات');
+            ok = true;
+            _toast('تم حفظ الفيديو في معرض الصور ✓');
+          } catch (e) {
+            _toast('تعذّر حفظ الفيديو: $e');
+          } finally {
+            if (await f.exists()) await f.delete();
+            _c.runJavaScript('window.misbahSaved && window.misbahSaved(${ok ? 'true' : 'false'})');
+          }
+        }
           break;
         case 'copy':
           await Clipboard.setData(ClipboardData(text: m['text'] as String? ?? ''));

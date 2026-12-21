@@ -325,14 +325,18 @@ async function adPage(aid) {
   const on = (id, fn) => { const b = $('#' + id); if (b) b.onclick = fn; };
   on('ok', () => approve(aid, true)); on('unok', () => approve(aid, false));
   on('savevid', async () => {
-    const u = await videoURL(aid, true); if (!u) return toast('تعذّر تحميل الفيديو', 1);
+    const b = $('#savevid'); if (b.disabled) return;                          // one save at a time
     const name = (m.product.name || 'ad').replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 40) + '.mp4';
-    if (NATIVE()) {
-      toast('جارٍ الحفظ في معرض الصور…');
-      const b = new Uint8Array(await (await fetch(u)).arrayBuffer()); let s = '';
-      for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
-      native({ type: 'save', name, data: btoa(s) });
-    } else { const a = document.createElement('a'); a.href = u; a.download = name; a.click(); }
+    if (NATIVE() && (window.misbahCaps || []).includes('savevid')) {        // the app downloads it straight to the phone
+      const label = b.textContent; b.disabled = true; b.textContent = 'جارٍ الحفظ…';
+      window.misbahSaveProgress = pc => { b.textContent = `جارٍ الحفظ… ${num(pc)}٪`; };
+      window.misbahSaved = () => { b.disabled = false; b.textContent = label; };
+      native({ type: 'savevid', name, url: `${API}${repoPath()}/contents/${aid}/ad.mp4?ref=media`, token: cfg.token });
+      return;
+    }
+    if (NATIVE()) return sheet(`<b style="font-size:17px">حدّث التطبيق لحفظ الفيديو</b><div class="mut">هذه النسخة من التطبيق لا تستطيع حفظ الفيديوهات الكبيرة. نزّل آخر نسخة وثبّتها فوق الحالية، ولن تفقد إعداداتك.</div><div class="btns"><button class="btn sec" data-v="no">لاحقاً</button><button class="btn" data-v="yes">تنزيل آخر نسخة</button></div>`).then(r => { if (r && r.v === 'yes') native({ type: 'open', url: 'https://github.com/mesbah055666-lang/almisbah-ads-app/releases/latest/download/almisbah-ads.apk' }); });
+    const u = await videoURL(aid, true); if (!u) return toast('تعذّر تحميل الفيديو', 1);
+    const a = document.createElement('a'); a.href = u; a.download = name; a.click();
   });
   if ($('#mus')) tracks().then(list => { $('#mus').innerHTML = '<option value="ai">تأليف موسيقى جديدة بالذكاء الاصطناعي</option><option value="beat">إيقاع تلقائي مجاني</option><option value="none">بدون موسيقى</option>' + list.map(t => `<option value="${esc(t.name)}" ${t.name === m.music_used ? 'selected' : ''}>${esc(t.name)}</option>`).join(''); }).catch(() => {});
   on('remix', async () => { await dispatch('remix', aid, $('#mus').value || 'none'); toast('جارٍ تغيير الموسيقى، وسيصلك إشعار عند الانتهاء'); });
