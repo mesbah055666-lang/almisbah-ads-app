@@ -23,9 +23,11 @@ const GROUPS = [
   { key: 'frames', name: 'الإطارات والخلفيات', types: ['background', 'frame'], ico: '▢', desc: 'الخلفيات والحدود' },
   { key: 'fx', name: 'المؤثرات البصرية والصوتية', types: ['overlay', 'sound'], ico: '✦', desc: 'المؤثرات والتصميم الصوتي' },
   { key: 'assets', name: 'الخطوط والأيقونات والعناصر', types: ['font', 'icon', 'graphic'], ico: '◆', desc: 'الطباعة والعناصر الجرافيكية' },
+  { key: 'collections', name: 'مجموعات الألوان', types: ['collection'], ico: '◐', desc: 'أزواج ألوان متناسقة مع خطوطها وخلفياتها' },
+  { key: 'logos', name: 'الشعارات', types: ['logo'], ico: '✪', desc: 'أنماط الشعار وموضعه في الفيديو' },
 ];
-const TYPE_AR = { ad: 'قالب إعلان', scene: 'مشهد', text_fx: 'حركة نص', product_fx: 'حركة منتج', transition: 'انتقال', background: 'خلفية', frame: 'إطار', overlay: 'مؤثر بصري', sound: 'مؤثر صوتي', font: 'خط', icon: 'أيقونة', graphic: 'عنصر جرافيكي' };
-const PREFIX = { ad: 'ad-', scene: 'sc-', text_fx: 'tx-', product_fx: 'pr-', transition: 'tr-', background: 'bg-', frame: 'fr-', overlay: 'ov-', sound: 'snd-', font: 'font-', icon: 'ic-', graphic: 'gr-' };
+const TYPE_AR = { collection: 'مجموعة ألوان', logo: 'شعار', ad: 'قالب إعلان', scene: 'مشهد', text_fx: 'حركة نص', product_fx: 'حركة منتج', transition: 'انتقال', background: 'خلفية', frame: 'إطار', overlay: 'مؤثر بصري', sound: 'مؤثر صوتي', font: 'خط', icon: 'أيقونة', graphic: 'عنصر جرافيكي' };
+const PREFIX = { collection: 'col-', logo: 'logo-', ad: 'ad-', scene: 'sc-', text_fx: 'tx-', product_fx: 'pr-', transition: 'tr-', background: 'bg-', frame: 'fr-', overlay: 'ov-', sound: 'snd-', font: 'font-', icon: 'ic-', graphic: 'gr-' };
 const TYPES = Object.keys(TYPE_AR);
 const PAGE = 25;
 const slug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
@@ -83,6 +85,13 @@ async function commitFiles(files, message) {
   }
 }
 
+// ------------------------------------------------------------------ إعدادات المحرك (data/settings.json)
+async function getSettings() { return JSON.parse(await raw('data/settings.json') || '{}'); }
+async function saveSettings(patch, msg) {
+  const cur = await getSettings(); const next = { ...cur, ...patch };
+  await commitFiles([{ path: 'data/settings.json', content: JSON.stringify(next, null, 1) }], msg || 'studio: settings'); return next;
+}
+
 // ------------------------------------------------------------------ بيانات المكتبة
 let IDX = null; const PACK = {}, ITEM = {};
 async function loadIndex(force) {
@@ -102,7 +111,7 @@ async function loadItem(id) {
   }
   const t = await raw(e.src); if (!t) return null; ITEM[id] = JSON.parse(t); return ITEM[id];
 }
-const META = ['id', 'type', 'name', 'name_en', 'tags', 'industry', 'roles', 'desc', 'legacy', 'kind', 'keywords', 'family', 'author', 'updated'];
+const META = ['id', 'type', 'name', 'name_en', 'colors', 'suits', 'file', 'tags', 'industry', 'roles', 'desc', 'legacy', 'kind', 'keywords', 'family', 'author', 'updated'];
 function entryOf(it, src) { const e = {}; META.forEach(k => { if (it[k] !== undefined) e[k] = it[k]; }); e.src = src; return e; }
 function indexWith(changes) {
   const items = (IDX.items || []).filter(x => !changes.some(c => c.id === x.id) && x.src !== '__draft');
@@ -163,7 +172,7 @@ async function resolveRecipe(rec) {
   plan.transitions = await Promise.all((rec.transitions || []).slice(0, 4).map(o => get(o, 'transition')));
   plan.fonts = {};
   for (const k of ['head', 'body']) { const f = await get((rec.fonts || {})[k], 'font'); if (f && f.faces) plan.fonts[k] = { family: f.family, faces: f.faces.map(x => ({ ...x, src: RAW() + x.src })) }; }
-  plan.palette = { ...(rec.palette || {}) }; plan.palette.ink = (plan.bg && plan.bg.ink) || '#ffffff';
+  plan.palette = { ...(rec.palette || {}) }; plan.palette.ink = (plan.bg && plan.bg.ink) || rec.ink || '#ffffff';
   plan.assets = {}; plan.icon_keys = [];
   for (const e of [...ofType('icon'), ...ofType('graphic')].slice(0, 400)) { const it = await loadItem(e.id); if (it && it.svg) plan.assets[it.id] = it.svg; if (it && it.keywords) plan.icon_keys.push([it.id, it.keywords]); }
   for (const r of ROLES) if (!plan.scenes[r].scene) { const any = ofType('scene').find(x => (x.roles || []).includes(r)); if (any) plan.scenes[r].scene = await loadItem(any.id); }
@@ -189,6 +198,7 @@ async function previewRecipe(it) {
     case 'frame': rec.frame = it.id; return { rec, from: 0, to: 6 };
     case 'overlay': rec.overlays = [it.id]; return { rec, from: 0, to: 6 };
     case 'font': rec.fonts = { head: it.id, body: it.id }; return { rec, from: 0, to: 6 };
+    case 'collection': { const c = it.colors || {}; rec.palette = { acc: c.acc, acc2: c.acc2 }; if (c.ink) rec.ink = c.ink; rec.fonts = { ...(rec.fonts || {}), ...(it.fonts || {}) }; if ((it.backgrounds || [])[0]) rec.bg = it.backgrounds[Math.floor(Math.random() * it.backgrounds.length)]; if ((it.overlays || [])[0]) rec.overlays = [it.overlays[0]]; return { rec, from: 0, to: 15.6 }; }
   }
   return null;
 }
@@ -310,7 +320,7 @@ async function reindex() { try { await dispatch('lib_index'); toast('بدأت إ
 const LS = {};
 function table(list) {
   return `<table><thead><tr><th style="width:44px"></th><th>الاسم</th><th class="hide-sm">المعرّف</th><th>النوع</th><th class="hide-sm">المجالات / الأجزاء</th><th class="hide-sm">الأسلوب</th><th>المصدر</th><th class="hide-sm">آخر تحديث</th></tr></thead><tbody>
-  ${list.map(e => `<tr class="row" data-id="${esc(e.id)}"><td><span class="ti">${(GROUPS.find(g => g.types.includes(e.type)) || {}).ico || '◆'}</span></td>
+  ${list.map(e => `<tr class="row" data-id="${esc(e.id)}"><td>${e.type === 'collection' && e.colors ? `<span class="ti" style="background:linear-gradient(135deg,${esc(e.colors.acc)} 50%,${esc(e.colors.acc2)} 50%)"></span>` : e.type === 'logo' && e.file ? `<span class="ti" style="background:#fff;border:1px solid var(--line)"><img src="${RAW()}${esc(e.file)}" style="max-width:30px;max-height:30px"></span>` : `<span class="ti">${(GROUPS.find(g => g.types.includes(e.type)) || {}).ico || '◆'}</span>`}</td>
     <td class="nm"><b>${esc(nameOf(e))}</b>${e.name_en && e.name_en !== e.name ? `<small>${esc(e.name_en)}</small>` : ''}</td>
     <td class="hide-sm"><span class="code-id">${esc(e.id)}</span></td><td>${TYPE_AR[e.type]}</td>
     <td class="hide-sm">${e.roles ? e.roles.map(r => `<span class="tag">${ROLE_AR[r]}</span>`).join('') : (e.industry || []).map(i => `<span class="tag">${indName(i)}</span>`).join('') || '—'}</td>
@@ -337,7 +347,21 @@ async function libPage(key) {
   const pages = Math.max(1, Math.ceil(list.length / PAGE)); st.page = Math.min(st.page, pages);
   const shown = list.slice((st.page - 1) * PAGE, st.page * PAGE);
   frame(g.name, `<a href="#">الاستوديو</a> / المكتبات / ${g.name}`, `<button class="btn sec" id="expf">تصدير النتائج</button><button class="btn" id="new">+ إضافة ${g.types.length === 1 ? TYPE_AR[g.types[0]] : 'عنصر'}</button>`);
-  content().innerHTML = `
+  let extra = '';
+  if (key === 'collections' || key === 'logos') {
+    const SET = await getSettings().catch(() => ({}));
+    if (key === 'collections') extra = `<div class="card"><h3>طريقة تلوين الإعلانات</h3><div class="hint">يختار المحرك في كل فيديو زوج ألوان من المجموعات المفعّلة، فيبقى التصميم متناسقاً ويتنوع من فيديو لآخر. إذا لم تُفعَّل أي مجموعة، تُستخدم جميع المجموعات.</div>
+      <div class="fg"><label class="f">مصدر الألوان<select id="pmode">${[['collection', 'زوج من مجموعات الألوان في كل فيديو'], ['mix', 'مزيج بين المجموعات وألوان القوالب'], ['template', 'ألوان القالب نفسه'], ['store', 'ألوان المتجر الثابتة']].map(([v, n]) => `<option value="${v}" ${(SET.palette_mode || 'collection') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <div class="f">المجموعات المفعّلة<div class="hint" style="margin:0">${(SET.collections || []).length ? num(SET.collections.length) + ' مجموعة' : 'جميع المجموعات'}</div></div></div>
+      <div style="margin-top:12px"><button class="btn" id="savep">حفظ</button></div></div>`;
+    else extra = `<div class="card"><h3>إعدادات الشعار في الفيديو</h3><div class="hint">يختار المحرك في كل فيديو أحد الشعارات المستخدمة بما يناسب لون الخلفية، ويضعه في أحد المواضع المختارة.</div>
+      <div class="stack"><div class="f">المواضع المسموحة<div class="chk">${[['tr', 'أعلى اليمين'], ['tl', 'أعلى اليسار'], ['tc', 'أعلى الوسط'], ['br', 'أسفل اليمين'], ['bl', 'أسفل اليسار']].map(([v, n]) => `<label><input type="checkbox" name="lpos" value="${v}" ${(SET.logo_positions || ['tr']).includes(v) ? 'checked' : ''}>${n}</label>`).join('')}</div></div>
+      <div class="fg"><label class="f">الحجم<select id="lsize">${[['s', 'صغير'], ['m', 'متوسط'], ['l', 'كبير']].map(([v, n]) => `<option value="${v}" ${(SET.logo_size || 'm') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label class="f">طريقة العرض<select id="lstyle">${[['auto', 'تلقائي حسب الشعار والخلفية'], ['plain', 'شفاف دائماً'], ['card', 'على بطاقة بيضاء دائماً'], ['glow', 'شفاف مع توهج']].map(([v, n]) => `<option value="${v}" ${(SET.logo_style || 'auto') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
+      <label class="switch">إظهار الشعار في الفيديوهات<input type="checkbox" id="lshow" ${SET.show_logo !== false ? 'checked' : ''}></label>
+      <div><button class="btn" id="savel">حفظ</button></div></div></div>`;
+  }
+  content().innerHTML = extra + `
   <div class="card"><div class="filters">
     <input type="search" id="q" placeholder="ابحث بالاسم أو المعرّف أو الأسلوب…" value="${esc(st.q)}">
     ${g.types.length > 1 ? `<select id="ft"><option value="">جميع الأنواع</option>${g.types.map(t => `<option value="${t}" ${st.type === t ? 'selected' : ''}>${TYPE_AR[t]}</option>`).join('')}</select>` : ''}
@@ -348,6 +372,8 @@ async function libPage(key) {
   <div class="card tbl">${shown.length ? table(shown) : '<div class="empty">لا توجد عناصر مطابقة للفلاتر الحالية.</div>'}
   ${pages > 1 ? `<div class="pager"><button data-p="${st.page - 1}" ${st.page === 1 ? 'disabled' : ''}>السابق</button>${Array.from({ length: pages }, (_, i) => i + 1).filter(p => p === 1 || p === pages || Math.abs(p - st.page) < 3).map(p => `<button data-p="${p}" class="${p === st.page ? 'on' : ''}">${num(p)}</button>`).join('')}<button data-p="${st.page + 1}" ${st.page === pages ? 'disabled' : ''}>التالي</button></div>` : ''}</div>`;
   bindRows();
+  if ($('#savep')) $('#savep').onclick = async () => { try { await saveSettings({ palette_mode: $('#pmode').value }, 'studio: colour mode'); toast('حُفظت الإعدادات.'); } catch (e) { toast(e.message, 1); } };
+  if ($('#savel')) $('#savel').onclick = async () => { const pos = $$('[name=lpos]:checked').map(c => c.value); if (!pos.length) return toast('يرجى اختيار موضع واحد على الأقل.', 1); try { await saveSettings({ logo_positions: pos, logo_size: $('#lsize').value, logo_style: $('#lstyle').value, show_logo: $('#lshow').checked }, 'studio: logo settings'); toast('حُفظت إعدادات الشعار.'); } catch (e) { toast(e.message, 1); } };
   let tm; $('#q').oninput = e => { clearTimeout(tm); tm = setTimeout(() => { st.q = e.target.value; st.page = 1; libPage(key).then(() => { const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }); }, 350); };
   if ($('#ft')) $('#ft').onchange = e => { st.type = e.target.value; st.page = 1; libPage(key); };
   if ($('#fi')) $('#fi').onchange = e => { st.ind = e.target.value; st.page = 1; libPage(key); };
@@ -369,7 +395,7 @@ async function itemPage(id, newType) {
   else { frame('جارٍ الفتح…', ''); content().innerHTML = loading('جارٍ فتح العنصر…'); it = await loadItem(id); if (!it) { frame('العنصر غير موجود', '<a href="#">الاستوديو</a>'); content().innerHTML = '<div class="card empty">لم يُعثر على هذا العنصر، وربما حُذف.</div>'; return; } it = JSON.parse(JSON.stringify(it)); }
   const T = it.type, g = GROUPS.find(x => x.types.includes(T)); sidebar(g.key);
   frame(isNew ? `إضافة ${TYPE_AR[T]}` : nameOf(it), `<a href="#">الاستوديو</a> / <a href="#lib/${g.key}">${g.name}</a> / ${isNew ? 'عنصر جديد' : `<span class="code-id">${esc(it.id)}</span>`}`);
-  const canPreview = ['ad', 'scene', 'text_fx', 'product_fx', 'transition', 'background', 'frame', 'overlay', 'font'].includes(T);
+  const canPreview = ['ad', 'scene', 'text_fx', 'product_fx', 'transition', 'background', 'frame', 'overlay', 'font', 'collection'].includes(T);
   const opts = (type, cur, none) => (none ? '<option value="">— بدون —</option>' : '') + ofType(type).filter(e => !e.legacy).map(e => `<option value="${esc(e.id)}" ${e.id === cur ? 'selected' : ''}>${esc(nameOf(e))}</option>`).join('');
   const multi = (type, cur, name) => `<div class="chk scroll">${ofType(type).map(e => `<label><input type="checkbox" name="${name}" value="${esc(e.id)}" ${(cur || []).includes(e.id) ? 'checked' : ''}>${esc(nameOf(e))}</label>`).join('')}</div>`;
   const sceneOpts = (role, cur) => ofType('scene').filter(e => (e.roles || []).includes(role)).map(e => `<option value="${esc(e.id)}" ${e.id === cur ? 'selected' : ''}>${esc(nameOf(e))}</option>`).join('');
@@ -397,6 +423,18 @@ async function itemPage(id, newType) {
     <div class="f">المؤثرات الصوتية${multi('sound', it.sounds, 'snd')}</div>
     <label class="f">نمط الموسيقى المجانية<select id="a_music">${[['trap', 'تراب'], ['house', 'هاوس'], ['khaleeji', 'خليجي'], ['lofi', 'لو-فاي']].map(([v, n]) => `<option value="${v}" ${it.music === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     </div></div>` : ''}
+  ${T === 'collection' ? `<div class="card"><h3>ألوان المجموعة</h3><div class="hint">زوج من الألوان المتناسقة يُطبَّق على القالب كما هو، مع خطوطه وخلفياته المناسبة. يختار المحرك مجموعة مختلفة لكل فيديو.</div>
+    <div class="stack"><div class="fg"><label class="f">اللون الأساسي<input type="color" id="c_acc" value="${esc((it.colors || {}).acc || '#3120ff')}" style="width:100%;height:46px;border:1px solid var(--line);border-radius:9px"></label><label class="f">اللون المساعد<input type="color" id="c_acc2" value="${esc((it.colors || {}).acc2 || '#4fe3ff')}" style="width:100%;height:46px;border:1px solid var(--line);border-radius:9px"></label></div>
+    <div class="fg"><label class="f">خط العناوين<select id="c_fh">${opts('font', (it.fonts || {}).head)}</select></label><label class="f">خط النصوص<select id="c_fb">${opts('font', (it.fonts || {}).body)}</select></label></div>
+    <div class="f">الخلفيات المناسبة<span class="m">يختار المحرك واحدة منها في كل فيديو</span>${multi('background', it.backgrounds, 'cbg')}</div>
+    <div class="f">المؤثرات المناسبة${multi('overlay', it.overlays, 'cov')}</div>
+    <label class="switch">استخدام هذه المجموعة في الإعلانات<input type="checkbox" id="c_on"></label>
+    <div class="hint" style="margin:0">إذا لم تُفعَّل أي مجموعة، يختار المحرك من جميع المجموعات.</div></div></div>` : ''}
+  ${T === 'logo' ? `<div class="card"><h3>ملف الشعار</h3><div class="hint">ارفع الشعار بصيغة PNG بخلفية شفافة (أو SVG). يمكنك إضافة أكثر من نمط، ويختار المحرك نمطاً مناسباً لخلفية كل فيديو.</div>
+    <div class="stack"><div class="row" style="display:flex;gap:8px"><label class="btn sec">رفع ملف الشعار<input type="file" id="logof" accept="image/png,image/svg+xml,image/webp" hidden></label></div>${it.file ? `<div class="hint code-id" style="margin:0">${esc(it.file)}</div>` : ''}
+    <div class="fg"><label class="f">يناسب الخلفيات<select id="l_suits">${[['any', 'جميع الخلفيات'], ['light', 'الخلفيات الفاتحة'], ['dark', 'الخلفيات الداكنة']].map(([v, n]) => `<option value="${v}" ${(it.suits || 'any') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <label class="f">طريقة العرض<select id="l_style">${[['plain', 'شفاف بدون خلفية'], ['card', 'على بطاقة بيضاء'], ['glow', 'شفاف مع توهج']].map(([v, n]) => `<option value="${v}" ${(it.style || 'plain') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
+    <label class="switch">ضمن الشعارات المستخدمة في الفيديوهات<input type="checkbox" id="l_on"></label></div></div>` : ''}
   ${hasCode || (isNew && STARTERS[T] && 'code' in STARTERS[T]) ? `<div class="card"><h3>الكود</h3><div class="hint">كود JavaScript يشغّله محرك الفيديو. توضّح التعليقات في العنصر الجديد طريقة الكتابة.</div><textarea class="code" id="code" spellcheck="false">${esc(it.code || '')}</textarea>
     ${['scene', 'background', 'frame', 'overlay', 'transition'].includes(T) ? `<div class="f" style="margin-top:14px">التنسيق (CSS) <span class="m">استخدم <code>.X</code> للإشارة إلى هذا العنصر حتى لا تتعارض التنسيقات</span><textarea class="code" id="css" spellcheck="false" style="min-height:100px">${esc(it.css || '')}</textarea></div>` : ''}
     <div class="f" style="margin-top:14px">المعاملات (JSON)<textarea class="code" id="params" spellcheck="false" style="min-height:70px">${esc(JSON.stringify(it.params || {}, null, 1))}</textarea></div></div>` : ''}
@@ -413,6 +451,7 @@ async function itemPage(id, newType) {
   <div class="side-sticky">
     ${canPreview ? `<div class="card"><h3>المعاينة الحية</h3><div class="pv" id="pv"></div><div class="pvbar"><button class="btn sec sm" id="rp">إعادة التشغيل</button><button class="btn sec sm" id="pp">إيقاف مؤقت</button><button class="btn sec sm" id="rf">تحديث بالتعديلات</button></div><div class="hint" style="margin:10px 0 0;text-align:center">تعمل المعاينة بنفس محرك إنتاج الفيديو.</div></div>` : ''}
     ${T === 'sound' ? `<div class="card"><h3>الاستماع</h3><button class="btn" id="play" style="width:100%">▶ تشغيل الصوت</button><div class="hint" style="margin:10px 0 0">${it.kind === 'pack' ? 'حزمة أصوات مدمجة يستخدمها المحرك أساساً لمؤثرات الإعلان.' : 'تقريب للصوت الذي سيولّده المحرك.'}</div></div>` : ''}
+    ${T === 'logo' ? `<div class="card"><h3>المعاينة</h3><div class="svgbox" id="lgpv">${['#ffffff', '#0b0930', '#c1121f'].map(c => `<div style="background:${c};display:flex;align-items:center;justify-content:center">${it.file ? `<img src="${RAW()}${esc(it.file)}" style="max-width:100%;max-height:100%">` : ''}</div>`).join('')}</div></div>` : ''}
     ${['icon', 'graphic'].includes(T) ? `<div class="card"><h3>المعاينة</h3><div class="svgbox"><div>${it.svg || ''}</div><div style="background:#ffe8ee;color:#ff2d55">${it.svg || ''}</div><div style="background:#111;color:#4fe3ff">${it.svg || ''}</div></div></div>` : ''}
   </div></div>`;
   $('#actions').innerHTML = `<div class="actions"><button class="btn" id="save">${isNew ? 'إنشاء العنصر' : 'حفظ التعديلات'}</button><button class="btn sec" id="try">تجربة في إعلان حقيقي</button><div class="sp"></div>${isNew ? '<a class="btn sec" href="#lib/' + g.key + '">إلغاء</a>' : '<button class="btn sec" id="dup">إنشاء نسخة</button><button class="btn sec" id="exp1">تصدير</button><button class="btn bad" id="del">حذف</button>'}</div>`;
@@ -435,6 +474,11 @@ async function itemPage(id, newType) {
     if ($('#kw')) x.keywords = split($('#kw').value);
     if ($('#family')) { x.family = $('#family').value.trim(); if ($('#disp').checked) x.display_only = true; else delete x.display_only; }
     if ($('#layers')) { try { x.layers = JSON.parse($('#layers').value || '[]'); } catch (e) { throw new Error('طبقات الصوت ليست بصيغة JSON صحيحة.'); } x.replaces = $('#repl').value || undefined; }
+    if (T === 'collection') {
+      x.colors = { ...(x.colors || {}), acc: $('#c_acc').value, acc2: $('#c_acc2').value }; x.fonts = { head: $('#c_fh').value, body: $('#c_fb').value };
+      x.backgrounds = $$('[name=cbg]:checked').map(c => c.value); x.overlays = $$('[name=cov]:checked').map(c => c.value);
+    }
+    if (T === 'logo') { x.suits = $('#l_suits').value; x.style = $('#l_style').value; }
     if (T === 'ad' && !x.legacy) {
       x.scenes = x.scenes || {}; $$('[data-r]').forEach(s => { x.scenes[s.dataset.r] = x.scenes[s.dataset.r] || {}; x.scenes[s.dataset.r][s.dataset.k] = s.value; });
       x.bg = $('#a_bg').value; x.frame = $('#a_frame').value || null; x.fonts = { head: $('#a_fh').value, body: $('#a_fb').value };
@@ -455,6 +499,16 @@ async function itemPage(id, newType) {
   if ($('#svgf')) $('#svgf').onchange = async e => { const f = e.target.files[0]; if (f) { $('#svg').value = (await f.text()).replace(/<\?xml[^>]*>/, '').trim(); $('#svg').oninput(); } };
   if ($('#fontf')) $('#fontf').onchange = async e => { for (const f of e.target.files) { const path = `library/assets/fonts/${slug(f.name.replace(/\.[^.]+$/, ''))}.${f.name.split('.').pop().toLowerCase()}`; pending[path] = await fileB64(f); it.faces = (it.faces || []).concat([{ src: path, weight: +$('#fw').value || 700 }]); } toast(`جُهّز ${num(e.target.files.length)} ملف، وسيُرفع عند الحفظ.`); };
   if ($('#sndf')) $('#sndf').onchange = async e => { const f = e.target.files[0]; if (!f) return; const path = `library/assets/sounds/${slug(f.name.replace(/\.[^.]+$/, ''))}.${f.name.split('.').pop().toLowerCase()}`; pending[path] = await fileB64(f); it.kind = 'file'; it.file = path; toast('جُهّز الملف الصوتي، وسيُرفع عند الحفظ.'); };
+  let SET = null;
+  if ($('#c_on') || $('#l_on')) { SET = await getSettings().catch(() => ({})); if ($('#c_on')) $('#c_on').checked = (SET.collections || []).includes(it.id); if ($('#l_on')) $('#l_on').checked = !(SET.logos || []).length || (SET.logos || []).includes(it.id); }
+  if ($('#logof')) $('#logof').onchange = async e => { const f = e.target.files[0]; if (!f) return; const ext = f.name.split('.').pop().toLowerCase(); const path = `library/assets/logos/${slug(f.name.replace(/\.[^.]+$/, '')) || 'logo'}-${Date.now().toString(36)}.${ext}`; pending[path] = await fileB64(f); it.file = path; const url = URL.createObjectURL(f); $$('#lgpv div').forEach(d => d.innerHTML = `<img src="${url}" style="max-width:100%;max-height:100%">`); toast('جُهّز الشعار، وسيُرفع عند الحفظ.'); };
+  async function saveToggles(id) {
+    if (!SET) return;
+    const patch = {};
+    if ($('#c_on')) { const l = new Set(SET.collections || []); $('#c_on').checked ? l.add(id) : l.delete(id); patch.collections = [...l]; }
+    if ($('#l_on')) { let l = new Set((SET.logos || []).length ? SET.logos : ofType('logo').map(e => e.id)); $('#l_on').checked ? l.add(id) : l.delete(id); patch.logos = [...l]; }
+    if (JSON.stringify(patch.collections || null) !== JSON.stringify(SET.collections || null) || JSON.stringify(patch.logos || null) !== JSON.stringify(SET.logos || null)) await saveSettings(patch, `studio: use ${id}`);
+  }
   $('#applyjson').onclick = () => { try { const x = JSON.parse($('#json').value); if (!isNew && x.id !== it.id) throw new Error('لا يمكن تغيير المعرّف. استخدم «إنشاء نسخة» بدلاً من ذلك.'); ITEM[x.id] = x; if (isNew) { STARTERS[T] = x; itemPage(null, T); } else itemPage(x.id); toast('طُبّق الملف. راجع التعديلات ثم احفظ.'); } catch (e) { toast(e.message, 1); } };
   $('#save').onclick = async () => {
     let x; try { x = collect(); } catch (e) { return toast(e.message, 1); }
@@ -466,7 +520,8 @@ async function itemPage(id, newType) {
     const b = $('#save'); b.disabled = true; b.textContent = 'جارٍ الحفظ…';
     try {
       if (Object.keys(pending).length) await commitFiles(Object.entries(pending).map(([path, base64]) => ({ path, base64 })), `studio: upload files for ${x.id}`);
-      await saveItems([x], `studio: ${isNew ? 'add' : 'update'} ${x.id}`); toast('حُفظ العنصر في المكتبة، وأصبح متاحاً للإعلانات القادمة.');
+      if (T === 'logo' && !x.file) throw new Error('يرجى رفع ملف الشعار أولاً.');
+      await saveItems([x], `studio: ${isNew ? 'add' : 'update'} ${x.id}`); await saveToggles(x.id); toast('حُفظ العنصر في المكتبة، وأصبح متاحاً للإعلانات القادمة.');
       if (isNew) location.hash = '#item/' + x.id; else itemPage(x.id);
     } catch (e) { toast(e.message, 1); b.disabled = false; b.textContent = isNew ? 'إنشاء العنصر' : 'حفظ التعديلات'; }
   };

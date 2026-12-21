@@ -17,10 +17,34 @@ async function libAds() {     // full ad templates from the creative library (li
     LIBADS = r.ok ? (await r.json()).items.filter(x => x.type === 'ad' && !x.legacy) : []; } catch (e) { LIBADS = []; }
   return LIBADS;
 }
-const STATUS = { new: ['جديد', ''], making: ['يتجهّز', 'warn'], ready: ['بانتظار موافقتك', 'warn'], approved: ['موافق عليه', 'ok'],
-  publishing: ['ينشر الحين', 'warn'], published: ['منشور', 'ok'], failed: ['فشل', 'bad'], skipped: ['فات موعده', 'bad'] };
-const ACTION_AR = { remix: 'تغيير الموسيقى', push_setup: 'تجهيز الإشعارات', push_test: 'إشعار تجربة', oauth: 'إكمال الربط', sync: 'تحديث المنتجات من سلة', add_url: 'إعلان من رابط', make: 'صنع الإعلان', redo: 'إعادة الإعلان', make_product: 'صنع إعلان لمنتج',
+const STATUS = { new: ['جديد', ''], making: ['قيد التجهيز', 'warn'], ready: ['بانتظار موافقتك', 'warn'], approved: ['تمت الموافقة', 'ok'],
+  publishing: ['جارٍ النشر', 'warn'], published: ['منشور', 'ok'], failed: ['تعذّر', 'bad'], skipped: ['فات موعده', 'bad'] };
+const ACTION_AR = { diag: 'فحص الخدمات', lib_index: 'تحديث فهرس المكتبة', remix: 'تغيير الموسيقى', push_setup: 'تجهيز الإشعارات', push_test: 'إشعار تجريبي', oauth: 'إكمال الربط', sync: 'تحديث المنتجات من سلة', add_url: 'إعلان من رابط', make: 'إنشاء الإعلان', redo: 'إعادة إنشاء الإعلان', make_product: 'إنشاء إعلان لمنتج',
   prepare: 'تجهيز إعلان الموعد', publish: 'النشر على سناب', remind: 'تذكير', expire: 'موعد فائت', tick: 'فحص المواعيد', check: 'فحص المواعيد' };
+
+// ------------------------------------------------------------------ appearance (saved on this device)
+const THEMES = [
+  { name: 'أزرق المصباح', vars: { '--acc': '#3120ff', '--acc2': '#4fe3ff', '--acc-d': '#1d0fb8' } },
+  { name: 'بنفسجي', vars: { '--acc': '#6d28d9', '--acc2': '#c4b5fd', '--acc-d': '#4c1d95' } },
+  { name: 'زمردي', vars: { '--acc': '#047857', '--acc2': '#6ee7b7', '--acc-d': '#064e3b' } },
+  { name: 'برتقالي', vars: { '--acc': '#ea580c', '--acc2': '#fdba74', '--acc-d': '#9a3412' } },
+  { name: 'وردي', vars: { '--acc': '#db2777', '--acc2': '#f9a8d4', '--acc-d': '#9d174d' } },
+  { name: 'فحمي', vars: { '--acc': '#1f2937', '--acc2': '#38bdf8', '--acc-d': '#0b1220' } },
+  { name: 'ذهبي', vars: { '--acc': '#a16207', '--acc2': '#fde68a', '--acc-d': '#713f12' } },
+];
+const DARK = { '--bg': '#0e0f1a', '--s1': '#171a2b', '--s2': '#23263d', '--line': '#2c3050', '--tx': '#eef0ff', '--mut': '#a3a7c7', '--okbg': '#0f2e24', '--warnbg': '#33210f', '--badbg': '#3a1620' };
+const LIGHT = { '--bg': '#f2f3ff', '--s1': '#ffffff', '--s2': '#e8eaff', '--line': '#dcdffa', '--tx': '#14123a', '--mut': '#5f6190', '--okbg': '#e1f7ee', '--warnbg': '#fff1e6', '--badbg': '#ffe8ec' };
+const FONTS = ['Tajawal', 'IBM Plex Sans Arabic', 'Cairo', 'Almarai', 'Noto Kufi Arabic', 'Readex Pro', 'El Messiri'];
+const theme = () => { try { return JSON.parse(localStorage.getItem('misbah_theme') || '{}') || {}; } catch (e) { return {}; } };
+function applyTheme(t) {
+  const base = THEMES.find(x => x.name === t.name) || THEMES[0];
+  const vars = { ...(t.dark ? DARK : LIGHT), ...base.vars };
+  const r = document.documentElement.style; Object.entries(vars).forEach(([k, v]) => r.setProperty(k, v));
+  const font = t.font || 'Tajawal'; r.setProperty('--font', `'${font}'`);
+  const gf = document.getElementById('gf'); if (gf) gf.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(font).replace(/%20/g, '+')}:wght@400;500;700;800&display=swap`;
+  const mc = document.querySelector('meta[name=theme-color]'); if (mc) mc.content = vars['--acc'];
+  localStorage.setItem('misbah_theme', JSON.stringify({ ...t, vars }));
+}
 
 // ------------------------------------------------------------------ Android app bridge (when running inside the APK)
 const NATIVE = () => !!(window.MisbahNative && window.MisbahNative.postMessage);
@@ -53,12 +77,17 @@ const repoPath = () => `/repos/${cfg.owner}/${cfg.repo}`;
 async function gh(path, opt = {}) {
   const r = await fetch(API + path, { ...opt, headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opt.headers || {}) }, cache: 'no-store' });
   if (r.status === 404) return null;
-  if (r.status === 401) throw new Error('مفتاح GitHub غلط أو منتهي');
+  if (r.status === 401) throw new Error('مفتاح GitHub غير صالح أو منتهي الصلاحية');
   if (!r.ok) throw new Error(`GitHub ${r.status}: ${(await r.text()).slice(0, 150)}`);
   return r.status === 204 ? {} : r.json();
 }
 const SHA = {};
+const CACHE = new Map();      // short-lived copies, so moving between pages doesn't refetch everything
 async function getJSON(path, dflt = null) {
+  const hit = CACHE.get(path); if (hit && Date.now() - hit.at < 20000) return JSON.parse(JSON.stringify(hit.v));
+  const v = await getJSONfresh(path, dflt); CACHE.set(path, { at: Date.now(), v }); return JSON.parse(JSON.stringify(v));
+}
+async function getJSONfresh(path, dflt = null) {
   const r = await gh(`${repoPath()}/contents/data/${path}?ref=main&t=${Date.now()}`);
   if (!r) return dflt;
   SHA[path] = r.sha;
@@ -66,24 +95,27 @@ async function getJSON(path, dflt = null) {
   return JSON.parse(b64dec(r.content));
 }
 async function putJSON(path, obj, msg) {
+  CACHE.delete(path);
   const body = { message: msg || 'app: ' + path, content: b64enc(JSON.stringify(obj, null, 1)), branch: 'main' };
   if (SHA[path]) body.sha = SHA[path];
   try {
     const r = await gh(`${repoPath()}/contents/data/${path}`, { method: 'PUT', body: JSON.stringify(body) });
     SHA[path] = r.content.sha; return r;
   } catch (e) {
-    if (/409|422/.test(e.message)) { await getJSON(path); body.sha = SHA[path]; const r = await gh(`${repoPath()}/contents/data/${path}`, { method: 'PUT', body: JSON.stringify(body) }); SHA[path] = r.content.sha; return r; }
+    if (/409|422/.test(e.message)) { await getJSONfresh(path); body.sha = SHA[path]; const r = await gh(`${repoPath()}/contents/data/${path}`, { method: 'PUT', body: JSON.stringify(body) }); SHA[path] = r.content.sha; return r; }
     throw e;
   }
 }
-async function updJSON(path, fn, dflt = {}) { const cur = await getJSON(path, dflt); const nw = fn(cur) || cur; await putJSON(path, nw); return nw; }
+async function updJSON(path, fn, dflt = {}) { const cur = await getJSONfresh(path, dflt); CACHE.delete(path); const nw = fn(cur) || cur; await putJSON(path, nw); return nw; }
 async function dispatch(action, id = '', arg = '') {
+  CACHE.clear();
   await gh(`${repoPath()}/actions/workflows/${WF}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { action, id: String(id), arg: String(arg) } }) });
   localStorage.setItem('misbah_kick', Date.now()); setTimeout(watchJobs, 4000); checkSoon();
 }
 const VID = {};
-async function videoURL(aid) {
+async function videoURL(aid, full) {
   if (VID[aid]) return VID[aid];
+  if (!full) return `https://raw.githubusercontent.com/${cfg.owner}/${cfg.repo}/media/${aid}/ad.mp4?t=${Date.now()}`;   // streams; private repos fall back below
   const r = await fetch(`${API}${repoPath()}/contents/${aid}/ad.mp4?ref=media`, { headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github.raw' } });
   if (!r.ok) return null;
   return (VID[aid] = URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: 'video/mp4' })));
@@ -95,7 +127,7 @@ async function tracks() {
   return d.filter(x => x.type === 'file' && /\.(mp3|m4a|wav|aac|ogg)$/i.test(x.name));
 }
 async function uploadTrack(file) {
-  if (file.size > 15e6) throw new Error('الملف كبير، خلّه أقل من ١٥ ميجا');
+  if (file.size > 15e6) throw new Error('حجم الملف كبير، يرجى ألا يتجاوز ١٥ ميجابايت');
   const name = file.name.replace(/[^\p{L}\p{N}._ -]/gu, '').replace(/\s+/g, '-').slice(-60) || ('track-' + Date.now() + '.mp3');
   const b = new Uint8Array(await file.arrayBuffer()); let s = '';
   for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
@@ -124,7 +156,7 @@ function nextSlots(s, n = 3) {
     const d = new Date(now.date + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + k);
     const wd = (now.wd + k) % 7; if (!days.includes(wd)) continue;
     const ds = d.toISOString().slice(0, 10);
-    for (const t of times) if (k > 0 || t > now.hm) out.push({ key: `${ds} ${t}`, day: k === 0 ? 'اليوم' : k === 1 ? 'بكرة' : DAYS[wd], time: t });
+    for (const t of times) if (k > 0 || t > now.hm) out.push({ key: `${ds} ${t}`, day: k === 0 ? 'اليوم' : k === 1 ? 'غداً' : DAYS[wd], time: t });
   }
   return out.slice(0, n);
 }
@@ -132,17 +164,45 @@ const fmtTime = t => { const [h, m] = t.split(':').map(Number); return `${((h + 
 
 // ------------------------------------------------------------------ running jobs
 let jobT = null;
+const PHASE = { product: 'قراءة بيانات المنتج', script: 'كتابة نص الإعلان', compose: 'اختيار التصميم', images: 'تجهيز صور المنتج', voice: 'تسجيل التعليق الصوتي',
+  music: 'تأليف الموسيقى', draw: 'رسم الإطارات', mix: 'مزج الصوت', save: 'حفظ الفيديو', publish: 'النشر على سناب شات', sync: 'مزامنة النتيجة' };
+const PHASE_ORDER = ['product', 'script', 'compose', 'images', 'voice', 'draw', 'music', 'mix', 'save'];
+async function progressOf(run) {
+  try {
+    const r = await fetch(`${API}${repoPath()}/contents/current.json?ref=misbah-progress&t=${Date.now()}`, { headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github.raw' }, cache: 'no-store' });
+    if (!r.ok) return null;
+    const p = await r.json(); return String(p.run) === String(run.id) ? p : null;
+  } catch (e) { return null; }
+}
+function phaseHTML(p, run) {
+  const steps = (p && p.steps) || [], cur = steps[steps.length - 1];
+  const keys = PHASE_ORDER.filter(k => k !== 'music' || steps.some(x => x.key === 'music'));
+  const idx = cur ? Math.max(0, keys.indexOf(cur.key)) : -1;
+  let pct = idx < 0 ? 3 : Math.round(100 * idx / keys.length);
+  if (cur && cur.total) pct += Math.round(100 / keys.length * cur.done / cur.total);
+  if (cur && cur.key === 'publish') pct = 90;
+  const sec = Math.max(0, Math.round((Date.now() - Date.parse(run.run_started_at || run.created_at)) / 1000));
+  const t = sec < 60 ? `${sec} ث` : `${Math.floor(sec / 60)} د ${sec % 60} ث`;
+  const stage = cur ? PHASE[cur.key] || 'التنفيذ' : run.status === 'queued' ? 'بانتظار جهاز متاح' : 'تجهيز بيئة العمل';
+  const count = cur && cur.total ? ` · ${cur.done} من ${cur.total} إطار` : '';
+  return `<div class="phase"><div class="row"><div class="spin"></div><div class="grow"><b>${esc(ACTION_AR[run.display_title.split(' ')[0]] || run.display_title)}</b>
+    <div class="mut small">${esc(stage)}${count} · ${t}</div></div><b class="pct">${pct}٪</b></div>
+    <div class="bar"><i style="width:${Math.min(99, pct)}%"></i></div>
+    <div class="steps">${keys.map((k, i) => `<span class="${i < idx ? 'done' : i === idx ? 'cur' : ''}">${esc(PHASE[k])}</span>`).join('')}</div></div>`;
+}
 async function watchJobs() {
   clearTimeout(jobT);
   const box = $('#jobs'); if (!box || !cfg.token) return;
   try {
     const r = await gh(`${repoPath()}/actions/workflows/${WF}/runs?per_page=6`);
-    const live = (r.workflow_runs || []).filter(x => x.status !== 'completed' && !/^tick/.test(x.display_title));
-    const lastFail = (r.workflow_runs || []).find(x => x.status === 'completed' && !/^tick/.test(x.display_title));
-    box.innerHTML = live.map(x => `<div class="busy"><div class="spin"></div><div class="grow"><b>${esc(ACTION_AR[x.display_title.split(' ')[0]] || x.display_title)}</b><div class="mut small">يشتغل على GitHub… عادة ٢ إلى ٤ دقايق</div></div></div>`).join('') +
+    const live = (r.workflow_runs || []).filter(x => x.status !== 'completed' && !/^(tick|check)/.test(x.display_title));
+    const lastFail = (r.workflow_runs || []).find(x => x.status === 'completed' && !/^(tick|check)/.test(x.display_title));
+    const parts = [];
+    for (const x of live) parts.push(phaseHTML(x.status === 'in_progress' ? await progressOf(x) : null, x));
+    box.innerHTML = parts.join('') +
       (!live.length && lastFail && lastFail.conclusion === 'failure' && Date.now() - new Date(lastFail.updated_at) < 3 * 3600e3 ?
-        `<div class="busy" style="border-color:var(--bad)"><b style="color:var(--bad)">!</b><div class="grow"><b>آخر عملية فشلت: ${esc(ACTION_AR[lastFail.display_title.split(' ')[0]] || lastFail.display_title)}</b><div class="mut small">السبب يوصلك في الإشعار، أو شوف Actions في GitHub</div></div></div>` : '');
-    if (live.length || Date.now() - (+localStorage.getItem('misbah_kick') || 0) < 60e3) jobT = setTimeout(async () => { await watchJobs(); if (!$('#jobs .spin')) route(); }, 8000);
+        `<div class="busy" style="border-color:var(--bad)"><b style="color:var(--bad)">!</b><div class="grow"><b>تعذّر إكمال آخر عملية: ${esc(ACTION_AR[lastFail.display_title.split(' ')[0]] || lastFail.display_title)}</b><div class="mut small">يصلك السبب في الإشعار.</div></div></div>` : '');
+    if (live.length || Date.now() - (+localStorage.getItem('misbah_kick') || 0) < 60e3) jobT = setTimeout(async () => { const was = !!$('#jobs .phase'); await watchJobs(); if (was && !$('#jobs .phase')) { CACHE.clear(); route(); } }, live.length ? 5000 : 8000);
   } catch (e) { /* offline: ignore */ }
 }
 
@@ -154,214 +214,225 @@ function paint(html, tab) {
 const hero = (title, sub) => `<div class="hero"><div class="brand"><img src="icon-192.png" alt=""><div><h1${String(title).length > 24 ? ' style="font-size:19px"' : ''}>${esc(title)}</h1>${sub ? `<p>${sub}</p>` : ''}</div></div></div>`;
 
 function setupPage() {
-  paint(hero('المصباح إعلانات', 'إعلانات منتجاتك على سناب، تلقائي') + `
+  paint(hero('المصباح إعلانات', 'إعلانات منتجاتك على سناب شات تلقائياً') + `
   <div class="card"><b>ربط التطبيق بمستودعك</b>
    <label class="f">اسم حسابك في GitHub<input type="text" id="o" value="${esc(cfg.owner || '')}" autocapitalize="off" dir="ltr"></label>
    <label class="f">اسم المستودع<input type="text" id="r" value="${esc(cfg.repo || 'almisbah-ads')}" autocapitalize="off" dir="ltr"></label>
-   <label class="f">المفتاح (Fine-grained token)<input type="password" id="k" value="" dir="ltr" placeholder="github_pat_…"><span class="mut small">ينحفظ في جوالك بس. طريقة إنشائه في دليل التركيب.</span></label>
-   <button class="btn" id="go">ادخل</button></div>`, 'setup');
+   <label class="f">المفتاح (Fine-grained token)<input type="password" id="k" value="" dir="ltr" placeholder="github_pat_…"><span class="mut small">يُحفظ على هذا الجهاز فقط. طريقة إنشائه موضحة في دليل الإعداد.</span></label>
+   <button class="btn" id="go">دخول</button></div>`, 'setup');
   $('#go').onclick = async () => {
     cfg = { owner: $('#o').value.trim(), repo: $('#r').value.trim(), token: $('#k').value.trim() };
-    if (!cfg.owner || !cfg.repo || !cfg.token) return toast('اكتب الثلاث خانات', 1);
-    try { const r = await gh(repoPath()); if (!r) throw new Error('ما لقيت المستودع'); localStorage.setItem('misbah_cfg', JSON.stringify(cfg)); location.hash = '#home'; route(); }
+    if (!cfg.owner || !cfg.repo || !cfg.token) return toast('يرجى تعبئة الحقول الثلاثة', 1);
+    try { const r = await gh(repoPath()); if (!r) throw new Error('لم يُعثر على المستودع'); localStorage.setItem('misbah_cfg', JSON.stringify(cfg)); location.hash = '#home'; route(); }
     catch (e) { toast(e.message, 1); }
   };
 }
 
 async function homePage() {
-  paint(hero('المصباح إعلانات', 'يجهّز ويحمّل…'), 'home');
+  paint(hero('المصباح إعلانات', 'جارٍ التجهيز والتحميل…'), 'home');
   const [s, st, q] = await Promise.all([settings(true), getJSON('state.json', { slots: {} }), getJSON('queue.json', { items: [] })]);
   const slots = nextSlots(s, 3);
   const metas = await Promise.all(slots.map(x => { const a = (st.slots || {})[x.key]; return a && !['none', 'missed'].includes(a) ? getJSON(`ads/${a}/meta.json`) : null; }));
   const pub = Object.keys(st.history || {}).length;
-  const modeTxt = s.mode === 'auto' ? 'ينشر تلقائي' : 'ينشر بعد موافقتك';
+  const modeTxt = s.mode === 'auto' ? 'النشر تلقائي' : 'النشر بعد موافقتك';
   let html = hero('المصباح إعلانات', `${s.paused ? '⏸ متوقف مؤقتاً' : modeTxt} · ${esc({ spotlight: 'سبوتلايت', story: 'القصة', both: 'سبوتلايت + القصة' }[s.snap_post] || '')}`) + '<div id="jobs"></div>';
   slots.forEach((x, i) => {
     const m = metas[i];
-    html += `<div class="card"><div class="row"><div class="grow"><div class="mut small">${x.day}</div><b style="font-size:20px">${fmtTime(x.time)}</b></div>${m ? chip(m.status) : '<span class="chip">لسا ما تجهّز</span>'}</div>`;
+    html += `<div class="card"><div class="row"><div class="grow"><div class="mut small">${x.day}</div><b style="font-size:20px">${fmtTime(x.time)}</b></div>${m ? chip(m.status) : '<span class="chip">لم يُجهَّز بعد</span>'}</div>`;
     if (m) html += `<a class="row" href="#ad/${m.id}"><div class="thumb" style="display:flex;align-items:center;justify-content:center;color:#fff">▶</div><div class="grow"><div class="ttl">${esc(m.product.name)}</div><div class="mut small">${m.product.price ? num(m.product.price) + ' ر.س' : ''}</div></div></a>` +
-      (m.status === 'ready' ? `<div class="btns"><a class="btn sec" href="#ad/${m.id}">شوف الإعلان</a><button class="btn ok" data-ok="${m.id}">موافق</button></div>` : '');
-    else if (i === 0) html += `<div class="mut">يبدأ يجهّزه قبل الموعد بـ ${num(s.prep_hours || 3)} ساعات، أو جهّزه الحين.</div><button class="btn" data-prep="${x.key}">جهّز إعلان هذا الموعد الحين</button>`;
+      (m.status === 'ready' ? `<div class="btns"><a class="btn sec" href="#ad/${m.id}">عرض الإعلان</a><button class="btn ok" data-ok="${m.id}">موافق</button></div>` : '');
+    else if (i === 0) html += `<div class="mut">يبدأ تجهيزه قبل الموعد بـ ${num(s.prep_hours || 3)} ساعات، أو يمكنك تجهيزه الآن.</div><button class="btn" data-prep="${x.key}">تجهيز إعلان هذا الموعد الآن</button>`;
     html += '</div>';
   });
-  if (!slots.length) html += '<div class="card"><b>ما فيه مواعيد نشر</b><a class="btn" href="#settings">حدّد المواعيد</a></div>';
-  html += `<div class="card"><div class="row"><div class="grow"><b>${num(pub)}</b> <span class="mut">منتج انعلن عنه</span></div><div><b>${num((q.items || []).length)}</b> <span class="mut">في القائمة</span></div></div>
-    ${(s.categories || []).length ? '' : '<div class="mut">ما اخترت تصنيفات للإعلان. </div><a class="btn sec" href="#products">اختر التصنيفات</a>'}</div>`;
-  if (!NATIVE() && pushOK() && localStorage.getItem('misbah_push') === null) html += `<a class="card" href="#settings" style="flex-direction:row;align-items:center"><b class="grow">🔔 فعّل الإشعارات عشان يوصلك كل إعلان جاهز</b><span class="chip">فعّل</span></a>`;
+  if (!slots.length) html += '<div class="card"><b>لا توجد مواعيد نشر</b><a class="btn" href="#settings">تحديد المواعيد</a></div>';
+  html += `<div class="card"><div class="row"><div class="grow"><b>${num(pub)}</b> <span class="mut">منتج أُعلن عنه</span></div><div><b>${num((q.items || []).length)}</b> <span class="mut">في القائمة</span></div></div>
+    ${(s.categories || []).length ? '' : '<div class="mut">لم تُحدَّد تصنيفات للإعلان بعد. </div><a class="btn sec" href="#products">اختيار التصنيفات</a>'}</div>`;
+  if (!NATIVE() && pushOK() && localStorage.getItem('misbah_push') === null) html += `<a class="card" href="#settings" style="flex-direction:row;align-items:center"><b class="grow">🔔 فعّل الإشعارات ليصلك تنبيه عند جاهزية كل إعلان</b><span class="chip">فعّل</span></a>`;
   paint(html, 'home'); watchJobs();
-  $$('[data-prep]').forEach(b => b.onclick = async () => { b.disabled = true; try { await dispatch('prepare', b.dataset.prep); toast('بدأ يجهّز الإعلان. يجيك إشعار أول ما يخلص'); } catch (e) { toast(e.message, 1); b.disabled = false; } });
+  $$('[data-prep]').forEach(b => b.onclick = async () => { b.disabled = true; try { await dispatch('prepare', b.dataset.prep); toast('بدأ تجهيز الإعلان، وسيصلك إشعار عند الانتهاء'); } catch (e) { toast(e.message, 1); b.disabled = false; } });
   $$('[data-ok]').forEach(b => b.onclick = () => approve(b.dataset.ok, true));
 }
 
 async function approve(aid, on) {
   try {
     await updJSON(`ads/${aid}/meta.json`, m => { m.approved = on; if (['ready', 'approved'].includes(m.status)) m.status = on ? 'approved' : 'ready'; });
-    toast(on ? 'تمت الموافقة. ينشر في موعده' : 'انشالت الموافقة'); route();
+    toast(on ? 'تمت الموافقة، وسيُنشر في موعده' : 'أُلغيت الموافقة'); route();
   } catch (e) { toast(e.message, 1); }
 }
 
 async function adsPage() {
-  paint(hero('الإعلانات', 'كل اللي تجهّز وانتشر'), 'ads');
+  paint(hero('الإعلانات', 'جميع الإعلانات المجهّزة والمنشورة'), 'ads');
   const list = await ads(30);
   paint(hero('الإعلانات', `${num(list.length)} إعلان`) + '<div id="jobs"></div>' + (list.length ? `<div class="card list">${list.map(m => `
     <a class="item" href="#ad/${m.id}"><div class="thumb" style="display:flex;align-items:center;justify-content:center;color:#fff">▶</div>
     <div class="grow"><div class="ttl">${esc(m.product.name)}</div><div class="mut small">${m.slot ? 'موعده ' + esc(m.slot) : esc((m.created || '').slice(0, 10))}</div></div>${chip(m.status)}</a>`).join('')}</div>`
-    : '<div class="empty">ما فيه إعلانات للحين.<br>اختر التصنيفات من «المنتجات» أو الصق رابط منتج.</div>'), 'ads');
+    : '<div class="empty">لا توجد إعلانات حتى الآن.<br>اختيار التصنيفات من صفحة «المنتجات» أو الصق رابط منتج.</div>'), 'ads');
   watchJobs();
 }
 
 async function adPage(aid) {
-  paint(hero('الإعلان', 'يحمّل…'), 'ads');
+  paint(hero('الإعلان', 'جارٍ التحميل…'), 'ads');
   const m = await getJSON(`ads/${aid}/meta.json`);
-  if (!m) return paint(hero('الإعلان', '') + '<div class="empty">ما لقيت الإعلان</div>', 'ads');
+  if (!m) return paint(hero('الإعلان', '') + '<div class="empty">لم يُعثر على الإعلان</div>', 'ads');
   const sc = m.script || {}, vo = sc.vo || {};
   const canVid = ['ready', 'approved', 'published', 'failed', 'skipped', 'publishing'].includes(m.status) && m.total;
   paint(hero(m.product.name.slice(0, 60), `${chip(m.status)} ${m.slot ? ' · موعده ' + esc(m.slot) : ''}`) + `<div id="jobs"></div>
-   ${canVid ? '<video class="vid" id="v" controls playsinline poster=""></video>' : m.status === 'making' ? '<div class="busy"><div class="spin"></div><b>يتجهّز الإعلان…</b></div>' : ''}
-   ${canVid ? '<button class="btn sec" id="savevid">⬇︎ احفظ الفيديو في الجوال</button>' : ''}
-   ${(m.warnings || []).length ? `<div class="card" style="border-color:var(--warn)"><b style="color:var(--warn)">ملاحظات على هذا الإعلان</b>${m.warnings.map(w => `<div class="mut small">• ${esc(w)}</div>`).join('')}<a class="btn sec" href="#settings">افحص الخدمات من الإعدادات</a></div>` : ''}
-   ${m.error ? `<div class="card" style="border-color:var(--bad)"><b style="color:var(--bad)">صار خطأ</b><div class="mut">${esc(m.error)}</div></div>` : ''}
+   ${canVid ? '<video class="vid" id="v" controls playsinline poster=""></video>' : m.status === 'making' ? '<div class="busy"><div class="spin"></div><b>جارٍ تجهيز الإعلان…</b></div>' : ''}
+   ${canVid ? '<button class="btn sec" id="savevid">⬇︎ حفظ الفيديو على الجهاز</button>' : ''}
+   ${(m.warnings || []).length ? `<div class="card" style="border-color:var(--warn)"><b style="color:var(--warn)">ملاحظات على هذا الإعلان</b>${m.warnings.map(w => `<div class="mut small">• ${esc(w)}</div>`).join('')}<a class="btn sec" href="#settings">فحص الخدمات من الإعدادات</a></div>` : ''}
+   ${m.error ? `<div class="card" style="border-color:var(--bad)"><b style="color:var(--bad)">حدث خطأ</b><div class="mut">${esc(m.error)}</div></div>` : ''}
    <div class="card">
-    ${m.status === 'ready' ? '<button class="btn ok" id="ok">موافق، انشره في موعده</button>' : ''}
-    ${m.status === 'approved' && s0().mode !== 'auto' ? '<button class="btn sec" id="unok">شيل الموافقة</button>' : ''}
-    <div class="btns">${m.status !== 'published' ? '<button class="btn sec" id="redo">أعده بملاحظة</button><button class="btn" id="now">انشره الحين</button>' : ''}</div>
+    ${m.status === 'ready' ? '<button class="btn ok" id="ok">موافقة، والنشر في الموعد</button>' : ''}
+    ${m.status === 'approved' && s0().mode !== 'auto' ? '<button class="btn sec" id="unok">إلغاء الموافقة</button>' : ''}
+    <div class="btns">${m.status !== 'published' ? '<button class="btn sec" id="redo">إعادة الإنشاء بملاحظة</button><button class="btn" id="now">النشر الآن</button>' : ''}</div>
     ${m.snap ? `<div class="kv"><b>سناب</b><span>${m.snap.spotlight_id ? 'سبوتلايت: ' + esc(m.snap.spotlight_status || 'SUBMITTED') : ''} ${m.snap.story_id ? '· القصة ✓' : ''}</span></div>` : ''}
    </div>
    ${canVid ? `<div class="card"><b>الموسيقى</b><div class="mut small">القالب: <b>${esc(tplName(m.template))}</b> · الفكرة: ${esc(((m.script || {}).angle) || '—')} · المؤثرات: ${esc({ punchy: 'قوية', soft: 'ناعمة', cinematic: 'سينمائية', retro: 'ريترو' }[m.sfx_pack] || '—')}</div><div class="mut small">الحالية: ${esc({ ai: 'موسيقى AI' }[m.music_used] || (String(m.music_used || '').startsWith('beat') ? 'إيقاع تلقائي (' + String(m.music_used).slice(6) + ')' : m.music_used) || 'بدون')} · المؤثرات: ${m.sfx ? 'موجودة' : 'بدون'}</div>
-     <select id="mus"><option value="">يحمّل المقاطع…</option></select><button class="btn sec" id="remix">غيّر الموسيقى (دقيقة تقريباً)</button></div>` : ''}
+     <select id="mus"><option value="">جارٍ تحميل المقاطع…</option></select><button class="btn sec" id="remix">تغيير الموسيقى (دقيقة تقريباً)</button></div>` : ''}
    ${m.composition && !m.composition.legacy ? `<div class="card"><b>تركيبة الإعلان</b><div class="mut small">${m.composition.base_name ? 'مبني على قالب «' + esc(m.composition.base_name) + '»' : 'مركّب من الصفر'} · ${esc({ mix: 'مزج من قوالب مختلفة', free: 'تركيب حر', whole: 'قالب كامل' }[m.composition.mode] || m.composition.mode || '')}${m.compose_why ? '<br>' + esc(m.compose_why) : ''}</div><a class="btn sec" href="studio.html">افتح لوحة المكتبات</a></div>` : ''}
-   <div class="card"><b>نص المنشور على سناب</b><textarea id="cap" maxlength="160">${esc(m.caption || '')}</textarea><button class="btn sec" id="savecap">احفظ النص</button></div>
-   ${vo.hook ? `<div class="card"><b>كلام المعلّق</b>${['hook', 'hero', 'specs', 'price', 'cta'].map(k => vo[k] ? `<div class="vo">${esc(vo[k])}</div>` : '').join('')}<div class="mut small">الصوت: ${esc({ elevenlabs: 'ElevenLabs', lahajati: 'لهجاتي', edge: 'المجاني' }[m.voice] || m.voice || '—')} · المدة ${num(Math.round(m.total || 0))} ثانية</div></div>` : ''}
-   <div class="card"><div class="kv"><b>المنتج</b><a href="${esc(m.product.url)}" target="_blank" rel="noopener">${esc(m.product.name)}</a><b>السعر</b><span>${m.product.price ? num(m.product.price) + ' ر.س' : '—'}</span><b>المصدر</b><span>${esc({ url: 'رابط', catalog: 'من التصنيفات', picked: 'اخترته' }[m.source] || m.source)}</span></div>
-    <button class="btn bad" id="del">احذف الإعلان</button></div>`, 'ads');
+   <div class="card"><b>نص المنشور على سناب</b><textarea id="cap" maxlength="160">${esc(m.caption || '')}</textarea><button class="btn sec" id="savecap">حفظ النص</button></div>
+   ${vo.hook ? `<div class="card"><b>نص التعليق الصوتي</b>${['hook', 'hero', 'specs', 'price', 'cta'].map(k => vo[k] ? `<div class="vo">${esc(vo[k])}</div>` : '').join('')}<div class="mut small">الصوت: ${esc({ elevenlabs: 'ElevenLabs', lahajati: 'لهجاتي', edge: 'المجاني' }[m.voice] || m.voice || '—')} · المدة ${num(Math.round(m.total || 0))} ثانية</div></div>` : ''}
+   <div class="card"><div class="kv"><b>المنتج</b><a href="${esc(m.product.url)}" target="_blank" rel="noopener">${esc(m.product.name)}</a><b>السعر</b><span>${m.product.price ? num(m.product.price) + ' ر.س' : '—'}</span><b>المصدر</b><span>${esc({ url: 'رابط', catalog: 'من التصنيفات', picked: 'اختيار يدوي' }[m.source] || m.source)}</span></div>
+    <button class="btn bad" id="del">حذف الإعلان</button></div>`, 'ads');
   watchJobs();
-  if (canVid) videoURL(aid).then(u => { if (u && $('#v')) $('#v').src = u; });
+  if (canVid) videoURL(aid).then(u => { const v = $('#v'); if (!u || !v) return; v.preload = 'metadata'; v.poster = `https://raw.githubusercontent.com/${cfg.owner}/${cfg.repo}/media/${aid}/ad.jpg`;
+    v.onerror = () => { v.onerror = null; videoURL(aid, true).then(b => { if (b && $('#v')) $('#v').src = b; }); }; v.src = u; });
   const on = (id, fn) => { const b = $('#' + id); if (b) b.onclick = fn; };
   on('ok', () => approve(aid, true)); on('unok', () => approve(aid, false));
   on('savevid', async () => {
-    const u = await videoURL(aid); if (!u) return toast('الفيديو ما تحمّل', 1);
+    const u = await videoURL(aid, true); if (!u) return toast('تعذّر تحميل الفيديو', 1);
     const name = (m.product.name || 'ad').replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 40) + '.mp4';
     if (NATIVE()) {
-      toast('يحفظ في المعرض…');
+      toast('جارٍ الحفظ في معرض الصور…');
       const b = new Uint8Array(await (await fetch(u)).arrayBuffer()); let s = '';
       for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
       native({ type: 'save', name, data: btoa(s) });
     } else { const a = document.createElement('a'); a.href = u; a.download = name; a.click(); }
   });
-  if ($('#mus')) tracks().then(list => { $('#mus').innerHTML = '<option value="ai">ألّف موسيقى AI جديدة</option><option value="beat">إيقاع تلقائي مجاني</option><option value="none">بدون موسيقى</option>' + list.map(t => `<option value="${esc(t.name)}" ${t.name === m.music_used ? 'selected' : ''}>${esc(t.name)}</option>`).join(''); }).catch(() => {});
-  on('remix', async () => { await dispatch('remix', aid, $('#mus').value || 'none'); toast('يغيّر الموسيقى… يجيك إشعار أول ما يخلص'); });
-  on('savecap', async () => { const c = $('#cap').value.trim(); await updJSON(`ads/${aid}/meta.json`, x => { x.caption = c; }); toast('انحفظ'); });
+  if ($('#mus')) tracks().then(list => { $('#mus').innerHTML = '<option value="ai">تأليف موسيقى جديدة بالذكاء الاصطناعي</option><option value="beat">إيقاع تلقائي مجاني</option><option value="none">بدون موسيقى</option>' + list.map(t => `<option value="${esc(t.name)}" ${t.name === m.music_used ? 'selected' : ''}>${esc(t.name)}</option>`).join(''); }).catch(() => {});
+  on('remix', async () => { await dispatch('remix', aid, $('#mus').value || 'none'); toast('جارٍ تغيير الموسيقى، وسيصلك إشعار عند الانتهاء'); });
+  on('savecap', async () => { const c = $('#cap').value.trim(); await updJSON(`ads/${aid}/meta.json`, x => { x.caption = c; }); toast('تم الحفظ'); });
   on('redo', async () => {
     let pickT = 'auto';
     const LA = await libAds();
-    const shP = sheet('<b style="font-size:17px">أعد الإعلان</b><div class="mut small">القالب</div><select id="rtpl"><option value="auto">تلقائي (تركيبة جديدة من المكتبة)</option><optgroup label="قوالب المكتبة">' + LA.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('') + '</optgroup><optgroup label="القوالب الأصلية">' + TPL.map(([k, n]) => `<option value="${k}">${n}</option>`).join('') + '</optgroup></select><textarea placeholder="ملاحظة (اختياري): مثلاً ركّز إنه مناسب للأطفال، وخلّ البداية أقوى"></textarea><div class="btns"><button class="btn sec" data-v="no">إلغاء</button><button class="btn" data-v="yes">أعد الإعلان</button></div>');
+    const shP = sheet('<b style="font-size:17px">إعادة إنشاء الإعلان</b><div class="mut small">القالب</div><select id="rtpl"><option value="auto">تلقائي (تركيبة جديدة من المكتبة)</option><optgroup label="قوالب المكتبة">' + LA.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('') + '</optgroup><optgroup label="القوالب الأصلية">' + TPL.map(([k, n]) => `<option value="${k}">${n}</option>`).join('') + '</optgroup></select><textarea placeholder="ملاحظة (اختياري): مثلاً ركّز على مناسبته للأطفال، واجعل البداية أقوى"></textarea><div class="btns"><button class="btn sec" data-v="no">إلغاء</button><button class="btn" data-v="yes">إعادة إنشاء الإعلان</button></div>');
     setTimeout(() => { const sel = $('#rtpl'); if (sel) sel.onchange = () => { pickT = sel.value; }; }, 50);
     const r = await shP;
-    if (r && r.v === 'yes') { await dispatch('redo', aid, `template=${pickT} ${r.text}`.trim()); toast('يعيد الإعلان. يجيك إشعار أول ما يخلص'); }
+    if (r && r.v === 'yes') { await dispatch('redo', aid, `template=${pickT} ${r.text}`.trim()); toast('جارٍ إعادة إنشاء الإعلان، وسيصلك إشعار عند الانتهاء'); }
   });
-  on('now', async () => { if (await ask('ينشر الإعلان على سناب الحين؟', 'انشر')) { await dispatch('publish', aid); toast('بدأ النشر'); } });
-  on('del', async () => { if (await ask('تحذف الإعلان؟', 'احذف', true)) { await updJSON(`ads/${aid}/meta.json`, x => { x.deleted = true; }); toast('انحذف'); location.hash = '#ads'; } });
+  on('now', async () => { if (await ask('هل تريد نشر الإعلان على سناب شات الآن؟', 'نشر')) { await dispatch('publish', aid); toast('بدأ النشر'); } });
+  on('del', async () => { if (await ask('هل تريد حذف الإعلان؟', 'احذف', true)) { await updJSON(`ads/${aid}/meta.json`, x => { x.deleted = true; }); toast('تم الحذف'); location.hash = '#ads'; } });
 }
 const s0 = () => S || {};
 
 async function productsPage() {
-  paint(hero('المنتجات', 'يحمّل…'), 'products');
+  paint(hero('المنتجات', 'جارٍ التحميل…'), 'products');
   const [s, c] = await Promise.all([settings(true), getJSON('catalog.json', { categories: [], products: {} })]);
   const chosen = new Set(s.categories || []);
   const prods = Object.values(c.products || {});
   const count = id => prods.filter(p => (p.categories || []).includes(id)).length;
   const kids = p => c.categories.filter(x => x.parent === p);
   const tree = (p, depth) => kids(p).map(x => `<label class="cat" style="padding-right:${4 + depth * 22}px"><input type="checkbox" value="${esc(x.id)}" ${chosen.has(x.id) ? 'checked' : ''}><span class="grow">${esc(x.name)}</span>${chosen.has(x.id) ? `<span class="chip">${num(count(x.id))}</span>` : ''}</label>` + tree(x.id, depth + 1)).join('');
-  paint(hero('المنتجات', c.synced ? 'آخر تحديث من سلة ' + new Date(c.synced).toLocaleString('ar-SA', { dateStyle: 'short', timeStyle: 'short' }) : 'لسا ما تحدّثت من سلة') + `<div id="jobs"></div>
-   <div class="card"><b>إعلان من رابط منتج</b><input type="url" id="url" placeholder="https://bluem.co/ar/…" dir="ltr"><button class="btn" id="addurl">سوّ له إعلان</button><div class="mut small">يجهّزه ويحطه أول القائمة للموعد الجاي.</div></div>
-   <div class="card"><div class="row"><b class="grow">التصنيفات اللي ينعلن عنها</b><button class="btn sec" id="sync" style="width:auto">حدّث من سلة</button></div>
-    ${c.categories.length ? `<div>${tree(null, 0)}</div><button class="btn" id="savecats">احفظ الاختيار</button>` : '<div class="mut">اضغط «حدّث من سلة» يجيب تصنيفاتك. لازم ربط سلة يكون جاهز (دليل التركيب).</div>'}</div>
+  paint(hero('المنتجات', c.synced ? 'آخر تحديث من سلة ' + new Date(c.synced).toLocaleString('ar-SA', { dateStyle: 'short', timeStyle: 'short' }) : 'لم تُحدَّث من سلة بعد') + `<div id="jobs"></div>
+   <div class="card"><b>إعلان من رابط منتج</b><input type="url" id="url" placeholder="https://bluem.co/ar/…" dir="ltr"><button class="btn" id="addurl">إنشاء إعلان له</button><div class="mut small">يُجهَّز ويوضع في مقدمة القائمة للموعد القادم.</div></div>
+   <div class="card"><div class="row"><b class="grow">التصنيفات المشمولة بالإعلانات</b><button class="btn sec" id="sync" style="width:auto">تحديث من سلة</button></div>
+    ${c.categories.length ? `<div>${tree(null, 0)}</div><button class="btn" id="savecats">حفظ الاختيار</button>` : '<div class="mut">اضغط «تحديث من سلة» لجلب تصنيفاتك. يتطلب ذلك إتمام ربط سلة (راجع دليل الإعداد).</div>'}</div>
    ${prods.length ? `<h2>منتجات التصنيفات المختارة (${num(prods.length)})</h2><div class="card list">${prods.sort((a, b) => (a.last_ad || '').localeCompare(b.last_ad || '')).slice(0, 60).map(p => `
-     <div class="item"><div class="grow"><div class="ttl">${esc(p.name)}</div><div class="mut small">${p.price ? num(p.price) + ' ر.س' : ''} · ${p.last_ad ? 'آخر إعلان ' + esc(p.last_ad.slice(0, 10)) : 'ما انعلن عنه'}${p.status !== 'sale' || p.quantity === 0 ? ' · <span style="color:var(--bad)">غير متوفر</span>' : ''}</div></div>
+     <div class="item"><div class="grow"><div class="ttl">${esc(p.name)}</div><div class="mut small">${p.price ? num(p.price) + ' ر.س' : ''} · ${p.last_ad ? 'آخر إعلان ' + esc(p.last_ad.slice(0, 10)) : 'لم يُعلن عنه'}${p.status !== 'sale' || p.quantity === 0 ? ' · <span style="color:var(--bad)">غير متوفر</span>' : ''}</div></div>
      <button class="btn sec" style="width:auto;padding:10px 12px" data-mk="${esc(p.id)}">إعلان</button></div>`).join('')}</div>` : ''}`, 'products');
   watchJobs();
-  $('#addurl').onclick = async () => { const u = $('#url').value.trim(); if (!/^https?:\/\//.test(u)) return toast('الصق رابط المنتج كامل', 1); await dispatch('add_url', '', u); $('#url').value = ''; toast('بدأ يجهّز الإعلان. يجيك إشعار أول ما يخلص'); };
-  $('#sync').onclick = async () => { await dispatch('sync'); toast('يحدّث من سلة… دقيقة وارجع'); };
+  $('#addurl').onclick = async () => { const u = $('#url').value.trim(); if (!/^https?:\/\//.test(u)) return toast('يرجى لصق رابط المنتج كاملاً', 1); await dispatch('add_url', '', u); $('#url').value = ''; toast('بدأ تجهيز الإعلان، وسيصلك إشعار عند الانتهاء'); };
+  $('#sync').onclick = async () => { await dispatch('sync'); toast('جارٍ التحديث من سلة، ويستغرق قرابة دقيقة'); };
   if ($('#savecats')) $('#savecats').onclick = async () => {
     const ids = $$('.cat input:checked').map(x => x.value);
     await updJSON('settings.json', x => { x.categories = ids; }); S = null;
-    await dispatch('sync'); toast('انحفظ، ويجيب منتجاتها الحين');
+    await dispatch('sync'); toast('تم الحفظ، وجارٍ جلب المنتجات');
   };
-  $$('[data-mk]').forEach(b => b.onclick = async () => { b.disabled = true; await dispatch('make_product', b.dataset.mk); toast('يجهّز إعلانه ويحطه أول القائمة'); });
+  $$('[data-mk]').forEach(b => b.onclick = async () => { b.disabled = true; await dispatch('make_product', b.dataset.mk); toast('جارٍ تجهيز إعلانه ووضعه في مقدمة القائمة'); });
 }
 
 async function settingsPage() {
-  paint(hero('الإعدادات', 'يحمّل…'), 'settings');
+  paint(hero('الإعدادات', 'جارٍ التحميل…'), 'settings');
   const [s, st] = await Promise.all([settings(true), getJSON('state.json', {})]);
   const conn = (st && st.connected) || {};
   const seg = (id, val, opts) => `<div class="seg" data-seg="${id}">${opts.map(([v, t]) => `<button data-val="${v}" class="${String(val) === String(v) ? 'on' : ''}">${t}</button>`).join('')}</div>`;
   const sw = (id, t, on) => `<label class="switch">${t}<input type="checkbox" id="${id}" ${on ? 'checked' : ''}></label>`;
   let times = [...(s.publish_times || ['18:00'])], days = [...(s.days || [0, 1, 2, 3, 4, 5, 6])];
   paint(hero('الإعدادات', esc(s.brand || '')) + `
+   <h2>مظهر التطبيق</h2>
+   <div class="card">
+    <b>اللون الرئيسي</b>
+    <div class="swatches" id="sw">${THEMES.map((t, i) => `<button data-i="${i}" title="${esc(t.name)}" style="background:linear-gradient(135deg,${t.vars['--acc']} 55%,${t.vars['--acc2']} 55%)" class="${(theme().name || THEMES[0].name) === t.name ? 'on' : ''}"></button>`).join('')}</div>
+    <label class="f">الخط<select id="th_font">${FONTS.map(f => `<option ${(theme().font || 'Tajawal') === f ? 'selected' : ''}>${f}</option>`).join('')}</select></label>
+    ${sw('th_dark', 'الوضع الداكن', !!theme().dark)}
+    <div class="mut small">يُحفظ المظهر على هذا الجهاز فقط.</div>
+   </div>
    <h2>الإشعارات</h2>
-   <div class="card" id="pushcard"><div class="mut">يتأكد…</div></div>
+   <div class="card" id="pushcard"><div class="mut">جارٍ التحقق…</div></div>
    <h2>النشر</h2>
    <div class="card">
     <b>مواعيد النشر كل يوم</b><div class="times" id="times"></div>
-    <div class="row"><input type="time" id="newt" value="21:00"><button class="btn sec" id="addt" style="width:auto">أضف موعد</button></div>
+    <div class="row"><input type="time" id="newt" value="21:00"><button class="btn sec" id="addt" style="width:auto">إضافة موعد</button></div>
     <b>الأيام</b><div class="days" id="days">${DAYS.map((d, i) => `<button data-d="${i}">${d.replace('ال', '').slice(0, 4)}</button>`).join('')}</div>
-    <b>كيف ينشر؟</b>${seg('mode', s.mode, [['approve', 'بعد موافقتي'], ['auto', 'تلقائي']])}
-    <div id="noreview" style="${s.mode === 'auto' ? 'display:none' : ''}"><b>لو ما وافقت قبل الموعد</b>${seg('if_no_review', s.if_no_review, [['skip', 'ينتظرني'], ['auto', 'ينشر لحاله']])}</div>
-    <b>وين ينشر في سناب؟</b>${seg('snap_post', s.snap_post, [['spotlight', 'سبوتلايت'], ['story', 'القصة'], ['both', 'الاثنين']])}
-    <label class="f">يجهّز الإعلان قبل الموعد بكم ساعة؟<input type="number" id="prep_hours" min="1" max="12" value="${esc(s.prep_hours || 3)}"></label>
+    <b>طريقة النشر</b>${seg('mode', s.mode, [['approve', 'بعد موافقتي'], ['auto', 'تلقائي']])}
+    <div id="noreview" style="${s.mode === 'auto' ? 'display:none' : ''}"><b>في حال عدم الموافقة قبل الموعد</b>${seg('if_no_review', s.if_no_review, [['skip', 'ينتظر موافقتي'], ['auto', 'يُنشر تلقائياً']])}</div>
+    <b>مكان النشر في سناب شات</b>${seg('snap_post', s.snap_post, [['spotlight', 'سبوتلايت'], ['story', 'القصة'], ['both', 'الاثنين']])}
+    <label class="f">مدة تجهيز الإعلان قبل الموعد (بالساعات)<input type="number" id="prep_hours" min="1" max="12" value="${esc(s.prep_hours || 3)}"></label>
     ${sw('paused', 'إيقاف مؤقت لكل النشر', s.paused)}
    </div>
    <h2>اختيار المنتجات</h2>
    <div class="card">
-    <b>الترتيب</b>${seg('order', s.order, [['rotate', 'بالدور'], ['random', 'عشوائي']])}
-    <label class="f">ما يكرر نفس المنتج قبل (يوم)<input type="number" id="repeat_after_days" min="1" value="${esc(s.repeat_after_days || 30)}"></label>
+    <b>الترتيب</b>${seg('order', s.order, [['rotate', 'بالترتيب'], ['random', 'عشوائي']])}
+    <label class="f">عدم تكرار المنتج نفسه قبل (يوم)<input type="number" id="repeat_after_days" min="1" value="${esc(s.repeat_after_days || 30)}"></label>
     ${sw('skip_out_of_stock', 'تجاهل المنتجات النافدة', s.skip_out_of_stock !== false)}
    </div>
    <h2>القوالب والتنويع</h2>
    <div class="card">
-    <div class="mut small">كل إعلان يطلع بقالب مختلف عن آخر إعلانين، وClaude يختار اللي يناسب المنتج. شيل علامة أي قالب ما تبيه.</div>
+    <div class="mut small">يظهر كل إعلان بقالب مختلف عن آخر إعلانين، ويختار Claude الأنسب للمنتج. أزل العلامة عن أي قالب لا ترغب فيه.</div>
     ${TPL.map(([k, n, d]) => `<label class="cat"><input type="checkbox" class="tplc" value="${k}" ${(s.templates || TPL.map(x => x[0])).includes(k) ? 'checked' : ''}><span class="grow"><b>${n}</b> <span class="mut small">${d}</span></span></label>`).join('')}
     ${sw('transitions', 'انتقال مختلف بين كل مشهد (١٢ نوع)', s.transitions !== false)}
    </div>
    <h2>فحص الخدمات</h2>
    <div class="card">
-    <div class="mut small">يتأكد من مفتاح Claude، ومفتاح ElevenLabs، وكل صوت مختار، والموسيقى، ويعرض سبب أي مشكلة. يستغرق قرابة دقيقة.</div>
+    <div class="mut small">يتحقق من مفتاح Claude ومفتاح ElevenLabs والأصوات المختارة والموسيقى، ويعرض سبب أي مشكلة. يستغرق قرابة دقيقة.</div>
     <div id="diagres" class="mut small"></div>
-    <button class="btn sec" id="diagbtn">افحص الخدمات الآن</button>
+    <button class="btn sec" id="diagbtn">فحص الخدمات الآن</button>
    </div>
    <h2>المكتبات الإبداعية</h2>
    <div class="card">
-    <div class="mut small">المحرك يركّب كل إعلان من مكتبة فيها قوالب ومشاهد وحركات وخلفيات وانتقالات وأصوات. تقدر تضيف وتعدّل فيها من الاستوديو بدون أي كود.</div>
-    <a class="btn" href="studio.html">افتح لوحة المكتبات</a><div class="mut small">اللوحة تعمل أيضاً من متصفح الكمبيوتر على الرابط: <b dir="ltr">${esc(location.origin + location.pathname.replace(/[^/]*$/, ''))}studio.html</b></div>
+    <div class="mut small">يركّب المحرك كل إعلان من مكتبة تضم القوالب والمشاهد والحركات والخلفيات والانتقالات والأصوات، ويمكنك الإضافة إليها والتعديل عليها من لوحة المكتبات دون أي برمجة.</div>
+    <a class="btn" href="studio.html">افتح لوحة المكتبات</a><div class="mut small">تعمل اللوحة أيضاً من متصفح الحاسوب على الرابط: <b dir="ltr">${esc(location.origin + location.pathname.replace(/[^/]*$/, ''))}studio.html</b></div>
     <b>طريقة التركيب</b>${seg('compose_mode', s.compose_mode || 'mix', [['mix', 'مزج'], ['free', 'حر'], ['whole', 'قالب كامل'], ['random', 'منوّع'], ['legacy', 'الأصلية']])}
-    <div class="mut small">مزج: يبدأ من قالب ويبدّل مشاهد وحركات من قوالب ثانية · حر: كل جزء ينختار لحاله · قالب كامل: زي ما تصمّم · الأصلية: القوالب الستة القديمة بس</div>
+    <div class="mut small">مزج: يبدأ من قالب ويستبدل مشاهد وحركات من قوالب أخرى · حر: يُختار كل جزء على حدة · قالب كامل: كما صُمّم · الأصلية: القوالب الستة الأولى فقط</div>
     <label class="f">نسبة المزج<select id="mix_rate">${[['0.25', 'خفيف'], ['0.45', 'متوسط'], ['0.7', 'عالي']].map(([v, t]) => `<option value="${v}" ${String(s.mix_rate || 0.45) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-    <label class="f">مجال المتجر<select id="industry">${[['auto', 'تلقائي حسب المنتج'], ['electronics', 'إلكترونيات'], ['sale', 'تخفيضات'], ['food', 'أغذية'], ['restaurant', 'مطاعم'], ['realestate', 'عقارات'], ['brand', 'علامة تجارية وفخامة'], ['cinematic', 'سينمائي'], ['modern', 'عصري']].map(([v, t]) => `<option value="${v}" ${(s.industry || 'auto') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-    <b>الألوان</b>${seg('palette_mode', s.palette_mode || 'mix', [['template', 'ألوان القالب'], ['mix', 'منوّعة'], ['store', 'ألوان متجري']])}
-    <label class="f">القوالب الأصلية تطلع<select id="legacy_share">${[['0', 'أبداً'], ['0.1', 'أحياناً'], ['0.3', 'كثير']].map(([v, t]) => `<option value="${v}" ${String(s.legacy_share ?? 0.1) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-    ${sw('ai_compose', 'Claude يختار التركيبة حسب المنتج (إذا فيه مفتاح)', s.ai_compose !== false)}
+    <label class="f">مجال المتجر<select id="industry">${[['auto', 'تلقائي حسب المنتج'], ['electronics', 'إلكترونيات'], ['sale', 'تخفيضات'], ['food', 'أغذية'], ['restaurant', 'مطاعم'], ['realestate', 'عقارات'], ['brand', 'العلامات التجارية والفخامة'], ['cinematic', 'سينمائي'], ['modern', 'عصري']].map(([v, t]) => `<option value="${v}" ${(s.industry || 'auto') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <b>الألوان</b>${seg('palette_mode', s.palette_mode || 'mix', [['template', 'ألوان القالب'], ['mix', 'متنوعة'], ['store', 'ألوان المتجر']])}
+    <label class="f">ظهور القوالب الأصلية<select id="legacy_share">${[['0', 'أبداً'], ['0.1', 'أحياناً'], ['0.3', 'كثيراً']].map(([v, t]) => `<option value="${v}" ${String(s.legacy_share ?? 0.1) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    ${sw('ai_compose', 'Claude يختار التركيبة حسب المنتج (عند توفر المفتاح)', s.ai_compose !== false)}
    </div>
    <h2>الموسيقى والمؤثرات</h2>
    <div class="card">
-    ${sw('sfx', 'مؤثرات صوتية (ووش، ضربات، رنّة السعر…)', s.sfx !== false)}
-    <label class="f">نوع المؤثرات<select id="sfx_pack">${[['random', 'متنوع (يتغير كل إعلان)'], ['punchy', 'قوية'], ['soft', 'ناعمة'], ['cinematic', 'سينمائية'], ['retro', 'ريترو (ألعاب قديمة)']].map(([v, t]) => `<option value="${v}" ${(s.sfx_pack || 'random') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    ${sw('sfx', 'مؤثرات صوتية (اندفاع، ضربات، رنين السعر…)', s.sfx !== false)}
+    <label class="f">نوع المؤثرات<select id="sfx_pack">${[['random', 'متنوع (يتغير مع كل إعلان)'], ['punchy', 'قوية'], ['soft', 'ناعمة'], ['cinematic', 'سينمائية'], ['retro', 'ريترو (ألعاب قديمة)']].map(([v, t]) => `<option value="${v}" ${(s.sfx_pack || 'random') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     <b>قوة المؤثرات</b>${seg('sfx_level', s.sfx_level || 'normal', [['light', 'خفيفة'], ['normal', 'متوسطة'], ['strong', 'قوية']])}
-    <label class="f">الموسيقى في الخلفية<select id="music_mode">${[['auto', 'تلقائي: يألّف موسيقى لكل إعلان (أنصح فيه)'], ['ai', 'موسيقى AI من ElevenLabs'], ['beat', 'إيقاع مجاني يسويه البرنامج'], ['random', 'عشوائي من مقاطعي'], ['fixed', 'مقطع ثابت من مقاطعي'], ['none', 'بدون موسيقى']].map(([v, t]) => `<option value="${v}" ${(s.music_mode || 'auto') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
-     <span class="mut small">«تلقائي»: لو فيه مفتاح ElevenLabs يألّف موسيقى تناسب المنتج ومدة الإعلان، وإلا يسوي إيقاع مجاني يرتفع قبل السعر وينفجر عليه.</span></label>
-    <label class="f">علو الموسيقى<input type="range" id="music_volume" min="0.05" max="0.5" step="0.01" value="${esc(s.music_volume || 0.22)}"><span class="mut small">تنخفض لحالها وقت كلام المعلّق وترجع بعده.</span></label>
-    <b>مقاطعي</b><div id="tracks" class="list"><div class="mut">يحمّل…</div></div>
-    <label class="btn sec" style="position:relative">＋ أضف مقطع موسيقى<input type="file" id="addtrack" accept="audio/*,.mp3,.m4a,.wav" style="position:absolute;inset:0;opacity:0"></label>
-    <div class="mut small">استخدم موسيقى مسموح لك تستخدمها في الإعلانات، لأن سناب ممكن يرفض الإعلان لو فيه موسيقى محمية.</div>
+    <label class="f">الموسيقى في الخلفية<select id="music_mode">${[['auto', 'تلقائي: تأليف موسيقى لكل إعلان (موصى به)'], ['ai', 'موسيقى بالذكاء الاصطناعي من ElevenLabs'], ['beat', 'إيقاع مجاني يولّده البرنامج'], ['random', 'عشوائي من مقاطعي الصوتية'], ['fixed', 'مقطع ثابت من مقاطعي الصوتية'], ['none', 'بدون موسيقى']].map(([v, t]) => `<option value="${v}" ${(s.music_mode || 'auto') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+     <span class="mut small">«تلقائي»: عند توفر مفتاح ElevenLabs تُؤلَّف موسيقى تناسب المنتج ومدة الإعلان، وإلا يُولَّد إيقاع مجاني يتصاعد قبل السعر ويبلغ ذروته عنده.</span></label>
+    <label class="f">علو الموسيقى<input type="range" id="music_volume" min="0.05" max="0.5" step="0.01" value="${esc(s.music_volume || 0.22)}"><span class="mut small">تنخفض تلقائياً أثناء حديث المعلّق وتعود بعده.</span></label>
+    <b>مقاطعي</b><div id="tracks" class="list"><div class="mut">جارٍ التحميل…</div></div>
+    <label class="btn sec" style="position:relative">＋ إضافة مقطع موسيقي<input type="file" id="addtrack" accept="audio/*,.mp3,.m4a,.wav" style="position:absolute;inset:0;opacity:0"></label>
+    <div class="mut small">استخدم موسيقى مرخّصة للاستخدام في الإعلانات، إذ قد يرفض سناب شات الإعلان المتضمن موسيقى محمية.</div>
    </div>
    <h2>الصوت</h2>
    <div class="card">
     ${seg('voice_provider', s.voice_provider, [['elevenlabs', 'ElevenLabs'], ['lahajati', 'لهجاتي'], ['edge', 'مجاني'], ['none', 'بدون']])}
-    <div data-show="elevenlabs"><label class="f">أصوات ElevenLabs (Voice ID، كل واحد في سطر)<textarea id="eleven_voice_ids" dir="ltr" placeholder="voice id 1&#10;voice id 2&#10;voice id 3">${esc([...(s.eleven_voice_ids || []), ...(s.eleven_voice_id && !(s.eleven_voice_ids || []).includes(s.eleven_voice_id) ? [s.eleven_voice_id] : [])].join('\n'))}</textarea><span class="mut small">حط أكثر من صوت (رجال ونساء)، والبرنامج يبدّل بينها. ومع كل إعلان تتغير السرعة والحماس شوي.</span></label>
+    <b>سرعة الإلقاء</b>${seg('pace', s.pace || 'auto', [['auto', 'متنوعة'], ['fast', 'سريعة'], ['medium', 'متوسطة'], ['slow', 'هادئة']])}
+    <div class="mut small">«متنوعة»: يختار المحرك لكل إعلان إيقاعاً سريعاً أو متوسطاً أو هادئاً، مع تفاوت بين الجمل.</div>
+    <div data-show="elevenlabs"><label class="f">أصوات ElevenLabs (معرّف الصوت Voice ID، كل معرّف في سطر)<textarea id="eleven_voice_ids" dir="ltr" placeholder="voice id 1&#10;voice id 2&#10;voice id 3">${esc([...(s.eleven_voice_ids || []), ...(s.eleven_voice_id && !(s.eleven_voice_ids || []).includes(s.eleven_voice_id) ? [s.eleven_voice_id] : [])].join('\n'))}</textarea><span class="mut small">أضف أكثر من صوت (رجالية ونسائية) ليتنقّل البرنامج بينها، مع تفاوت طفيف في السرعة والحماس في كل إعلان.</span></label>
      <label class="f">النموذج<select id="eleven_model">${[['eleven_multilingual_v2', 'Multilingual v2 (ثابت)'], ['eleven_v3', 'v3 (أكثر تعبير)'], ['eleven_flash_v2_5', 'Flash 2.5 (أرخص)']].map(([v, t]) => `<option value="${v}" ${s.eleven_model === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
-    <div data-show="lahajati"><label class="f">أرقام أصوات لهجاتي (id_voice، كل واحد في سطر)<textarea id="lahajati_voice_ids" dir="ltr">${esc([...(s.lahajati_voice_ids || []), ...(s.lahajati_voice_id && !(s.lahajati_voice_ids || []).includes(s.lahajati_voice_id) ? [s.lahajati_voice_id] : [])].join('\n'))}</textarea></label>
+    <div data-show="lahajati"><label class="f">معرّفات أصوات لهجاتي (id_voice، كل معرّف في سطر)<textarea id="lahajati_voice_ids" dir="ltr">${esc([...(s.lahajati_voice_ids || []), ...(s.lahajati_voice_id && !(s.lahajati_voice_ids || []).includes(s.lahajati_voice_id) ? [s.lahajati_voice_id] : [])].join('\n'))}</textarea></label>
      <div class="btns"><label class="f">رقم اللهجة<input type="text" id="lahajati_dialect_id" dir="ltr" value="${esc(s.lahajati_dialect_id || '')}"></label><label class="f">رقم الأداء<input type="text" id="lahajati_performance_id" dir="ltr" value="${esc(s.lahajati_performance_id || '')}"></label></div>
-     <span class="mut small">لو تركت اللهجة والأداء فاضيين، يطلب منه صوت معلن سعودي حماسي.</span></div>
-    <div data-show="edge"><span class="mut">صوت مجاني من مايكروسوفت، فصحى وأقل طبيعية.</span></div>
+     <span class="mut small">إذا تُرك حقلا اللهجة والأداء فارغين، يُطلب صوت معلن سعودي حماسي.</span></div>
+    <div data-show="edge"><span class="mut">صوت مجاني من مايكروسوفت، أقل طبيعية.</span></div>
    </div>
    <h2>الكتابة والمتجر</h2>
    <div class="card">
@@ -369,40 +440,43 @@ async function settingsPage() {
     <label class="f">اسم المتجر<input type="text" id="brand" value="${esc(s.brand || '')}"></label>
     <label class="f">رابط المتجر في الإعلان<input type="text" id="store_url" dir="ltr" value="${esc(s.store_url || '')}"></label>
     <label class="f">زر الطلب<input type="text" id="cta" value="${esc(s.cta || 'اطلبه الآن')}"></label>
-    <label class="f">ملاحظة التوصيل (اختياري)<input type="text" id="delivery_note" value="${esc(s.delivery_note || '')}" placeholder="مثلاً: توصيل داخل ضباء"></label>
+    <label class="f">ملاحظة التوصيل (اختياري)<input type="text" id="delivery_note" value="${esc(s.delivery_note || '')}" placeholder="مثال: التوصيل داخل ضباء"></label>
     <label class="f">هاشتاقات<input type="text" id="hashtags" value="${esc((s.hashtags || []).join(' '))}"></label>
     ${sw('tamara', 'اذكر التقسيط مع تمارا', s.tamara)}
    </div>
    <h2>الربط</h2>
    <div class="card">
-    <div class="mut small">رابط الرجوع (Redirect URI) اللي تحطه في تطبيق سلة وتطبيق سناب:</div>
+    <div class="mut small">رابط الرجوع (Redirect URI) الذي يُضاف في تطبيق سلة وتطبيق سناب:</div>
     <div class="vo" dir="ltr" style="font-size:13px;word-break:break-all">${esc(REDIRECT())}</div>
     <label class="f">Client ID لتطبيق سلة<input type="text" id="salla_client_id" dir="ltr" value="${esc(s.salla_client_id || '')}"></label>
     <button class="btn sec" id="c_salla">اربط سلة ${conn.salla ? '✓' : ''}</button>
     <label class="f">Client ID لتطبيق سناب (من Business Manager)<input type="text" id="snap_client_id" dir="ltr" value="${esc(s.snap_client_id || '')}"></label>
     <label class="f">معرّف ملفك العام في سناب (Profile ID)<input type="text" id="snap_profile_id" dir="ltr" value="${esc(s.snap_profile_id || '')}"></label>
     <button class="btn sec" id="c_snap">اربط سناب ${conn.snap ? '✓' : ''}</button>
-    <div class="mut small">الأسرار (Client Secret) تنحط في GitHub بس، مو هنا.</div>
+    <div class="mut small">تُضاف الأسرار (Client Secret) في GitHub فقط، وليس هنا.</div>
    </div>
-   <button class="btn" id="save">احفظ الإعدادات</button>
-   <div class="card"><div class="mut small">مربوط بـ ${esc(cfg.owner)}/${esc(cfg.repo)}</div><button class="btn sec" id="out">تسجيل خروج من هذا الجوال</button></div>`, 'settings');
-  const drawTimes = () => { $('#times').innerHTML = times.sort().map(t => `<span class="t">${fmtTime(t)}<button data-rm="${t}">×</button></span>`).join('') || '<span class="mut">ما فيه مواعيد</span>'; $$('[data-rm]').forEach(b => b.onclick = () => { times = times.filter(x => x !== b.dataset.rm); drawTimes(); }); };
+   <button class="btn" id="save">حفظ الإعدادات</button>
+   <div class="card"><div class="mut small">مربوط بـ ${esc(cfg.owner)}/${esc(cfg.repo)}</div><button class="btn sec" id="out">تسجيل الخروج من هذا الجهاز</button></div>`, 'settings');
+  const drawTimes = () => { $('#times').innerHTML = times.sort().map(t => `<span class="t">${fmtTime(t)}<button data-rm="${t}">×</button></span>`).join('') || '<span class="mut">لا توجد مواعيد</span>'; $$('[data-rm]').forEach(b => b.onclick = () => { times = times.filter(x => x !== b.dataset.rm); drawTimes(); }); };
   const drawDays = () => $$('#days button').forEach(b => b.classList.toggle('on', days.includes(+b.dataset.d)));
   drawTimes(); drawDays();
   $('#addt').onclick = () => { const v = $('#newt').value; if (v && !times.includes(v)) times.push(v); drawTimes(); };
   $$('#days button').forEach(b => b.onclick = () => { const d = +b.dataset.d; days = days.includes(d) ? days.filter(x => x !== d) : [...days, d]; drawDays(); });
+  $$('#sw button').forEach(b => b.onclick = () => { $$('#sw button').forEach(x => x.classList.remove('on')); b.classList.add('on'); applyTheme({ ...theme(), name: THEMES[+b.dataset.i].name }); });
+  $('#th_font').onchange = e => applyTheme({ ...theme(), font: e.target.value });
+  $('#th_dark').onchange = e => applyTheme({ ...theme(), dark: e.target.checked });
   const showVoice = () => { const v = $('[data-seg=voice_provider] .on').dataset.val; $$('[data-show]').forEach(x => x.style.display = x.dataset.show === v ? '' : 'none'); };
   $$('[data-seg]').forEach(g => $$('button', g).forEach(b => b.onclick = () => { $$('button', g).forEach(x => x.classList.remove('on')); b.classList.add('on'); if (g.dataset.seg === 'voice_provider') showVoice(); if (g.dataset.seg === 'mode') $('#noreview').style.display = b.dataset.val === 'auto' ? 'none' : ''; }));
   showVoice(); pushCard(); drawTracks(s);
   $('#addtrack').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
-    toast('يرفع المقطع…');
-    try { await uploadTrack(f); toast('انضاف المقطع ✓'); drawTracks(await settings(true)); } catch (x) { toast(x.message, 1); }
+    toast('جارٍ رفع المقطع…');
+    try { await uploadTrack(f); toast('أُضيف المقطع ✓'); drawTracks(await settings(true)); } catch (x) { toast(x.message, 1); }
     e.target.value = '';
   };
   const connect = async (prov) => {
     const id = $('#' + prov + '_client_id').value.trim();
-    if (!id) return toast('اكتب الـ Client ID أول', 1);
+    if (!id) return toast('يرجى إدخال Client ID أولاً', 1);
     await updJSON('settings.json', x => { x[prov + '_client_id'] = id; if (prov === 'snap') x.snap_profile_id = $('#snap_profile_id').value.trim(); }); S = null;
     const q = new URLSearchParams({ client_id: id, response_type: 'code', redirect_uri: REDIRECT(), state: prov,
       scope: prov === 'salla' ? 'offline_access' : 'snapchat-profile-api' });
@@ -412,13 +486,13 @@ async function settingsPage() {
   const showDiag = d => { if (!d || !$('#diagres')) return; $('#diagres').innerHTML = `آخر فحص: ${esc((d.time || '').replace('T', ' ').slice(0, 16))}<br>` + (d.checks || []).map(c => `<div style="margin-top:6px;color:${c.ok ? 'var(--ok)' : 'var(--bad)'}"><b>${c.ok ? '✓' : '✗'} ${esc(c.name)}</b><br><span class="mut small" style="direction:ltr;unicode-bidi:plaintext">${esc(c.msg)}</span></div>`).join(''); };
   getJSON('diagnostics.json').then(showDiag).catch(() => { });
   $('#diagbtn').onclick = async () => {
-    try { await dispatch('diag'); toast('بدأ الفحص. يصلك إشعار بالنتيجة خلال دقيقة تقريباً'); $('#diagres').textContent = 'جارٍ الفحص…';
+    try { await dispatch('diag'); toast('بدأ الفحص، وستصلك النتيجة خلال دقيقة تقريباً'); $('#diagres').textContent = 'جارٍ الفحص…';
       const t0 = Date.now(), iv = setInterval(async () => { const d = await getJSON('diagnostics.json').catch(() => null); if (d && Date.parse(d.time) > t0 - 60000) { clearInterval(iv); showDiag(d); } if (Date.now() - t0 > 300000) clearInterval(iv); }, 15000);
     } catch (e) { toast(e.message, 1); }
   };
-  $('#out').onclick = async () => { if (await ask('تطلع من التطبيق في هذا الجوال؟', 'اطلع')) { localStorage.removeItem('misbah_cfg'); native({ type: 'logout' }); cfgSent = false; cfg = {}; location.hash = '#setup'; route(); } };
+  $('#out').onclick = async () => { if (await ask('هل تريد تسجيل الخروج من هذا الجهاز؟', 'تسجيل الخروج')) { localStorage.removeItem('misbah_cfg'); native({ type: 'logout' }); cfgSent = false; cfg = {}; location.hash = '#setup'; route(); } };
   $('#save').onclick = async () => {
-    if (!times.length) return toast('أضف موعد نشر واحد على الأقل', 1);
+    if (!times.length) return toast('يرجى إضافة موعد نشر واحد على الأقل', 1);
     const b = $('#save'); b.disabled = true;
     try {
       await updJSON('settings.json', x => {
@@ -436,7 +510,7 @@ async function settingsPage() {
         x.hashtags = $('#hashtags').value.split(/\s+/).filter(Boolean).map(h => h.startsWith('#') ? h : '#' + h);
         x.publish_times = times.sort(); x.days = days.sort();
       });
-      S = null; toast('انحفظت الإعدادات');
+      S = null; toast('تم حفظ الإعدادات');
     } catch (e) { toast(e.message, 1); }
     b.disabled = false;
   };
@@ -445,23 +519,23 @@ async function settingsPage() {
 async function drawTracks(s) {
   const box = $('#tracks'); if (!box) return;
   const list = await tracks().catch(() => []);
-  if (!list.length) { box.innerHTML = '<div class="mut">ما أضفت مقاطع للحين. بدون مقاطع ينزل الإعلان بالمؤثرات والصوت بس.</div>'; return; }
+  if (!list.length) { box.innerHTML = '<div class="mut">لم تُضف مقاطع بعد، وبدونها يُنشأ الإعلان بالمؤثرات والتعليق الصوتي فقط.</div>'; return; }
   box.innerHTML = list.map(t => `<div class="item"><input type="radio" name="fixedtrack" value="${esc(t.name)}" ${s.music_track === t.name ? 'checked' : ''} title="المقطع الثابت" style="width:20px;height:20px;accent-color:var(--acc)">
     <div class="grow"><b style="font-size:14px;word-break:break-all">${esc(t.name)}</b><div class="mut small">${num((t.size / 1e6).toFixed(1))} ميجا</div></div>
     <button class="btn sec" style="width:auto;padding:8px 12px" data-play="${esc(t.name)}">▶</button>
     <button class="btn bad" style="width:auto;padding:8px 12px" data-rmt="${esc(t.name)}" data-sha="${esc(t.sha)}">حذف</button></div>`).join('') +
-    '<div class="mut small">الدائرة تحدد «المقطع الثابت» لو اخترته فوق.</div>';
+    '<div class="mut small">تحدد الدائرة «المقطع الثابت» عند اختياره أعلاه.</div>';
   let audio = null;
   $$('[data-play]', box).forEach(b => b.onclick = async () => {
     if (audio) { audio.pause(); if (audio.dataset.n === b.dataset.play) { audio = null; b.textContent = '▶'; return; } }
     $$('[data-play]', box).forEach(x => x.textContent = '▶');
-    const u = await trackURL(list.find(t => t.name === b.dataset.play)); if (!u) return toast('ما قدرت أشغّله', 1);
+    const u = await trackURL(list.find(t => t.name === b.dataset.play)); if (!u) return toast('تعذّر تشغيله', 1);
     audio = new Audio(u); audio.dataset.n = b.dataset.play; audio.play(); b.textContent = '■';
   });
   $$('[data-rmt]', box).forEach(b => b.onclick = async () => {
-    if (!await ask(`تحذف ${b.dataset.rmt}؟`, 'احذف', true)) return;
+    if (!await ask(`هل تريد حذف ${b.dataset.rmt}؟`, 'احذف', true)) return;
     await gh(`${repoPath()}/contents/data/music/${encodeURIComponent(b.dataset.rmt)}`, { method: 'DELETE', body: JSON.stringify({ message: 'app: remove music', sha: b.dataset.sha, branch: 'main' }) });
-    toast('انحذف'); drawTracks(s);
+    toast('تم الحذف'); drawTracks(s);
   });
 }
 
@@ -484,31 +558,31 @@ async function pushCard() {
   if (NATIVE()) {                                   // inside the Android app: native notifications, checked every 15 minutes
     window.misbahNotif = st => {
       box.innerHTML = `<div class="row"><b class="grow">إشعارات التطبيق</b>${st === 'on' ? '<span class="chip ok">مفعّلة</span>' : st === 'denied' ? '<span class="chip bad">مرفوضة</span>' : '<span class="chip warn">غير مفعّلة</span>'}</div>
-        <div class="mut small">التطبيق يشيّك على الإشعارات الجديدة كل ربع ساعة، وفوراً بعد أي عملية تسويها منه.</div>
-        ${st === 'on' ? '<button class="btn sec" id="ptest">أرسل إشعار تجربة</button>' : '<button class="btn" id="pon">اسمح بالإشعارات</button>'}
-        ${st === 'denied' ? '<div class="mut">لو ما طلع لك سؤال: إعدادات الجوال ← التطبيقات ← المصباح إعلانات ← الإشعارات ← سماح.</div>' : ''}`;
+        <div class="mut small">يتحقق التطبيق من الإشعارات الجديدة كل ربع ساعة، وفوراً بعد أي عملية تنفذها منه.</div>
+        ${st === 'on' ? '<button class="btn sec" id="ptest">إرسال إشعار تجريبي</button>' : '<button class="btn" id="pon">السماح بالإشعارات</button>'}
+        ${st === 'denied' ? '<div class="mut">إذا لم يظهر طلب الإذن: إعدادات الجهاز ← التطبيقات ← المصباح إعلانات ← الإشعارات ← سماح.</div>' : ''}`;
       const b1 = $('#pon'), b2 = $('#ptest');
       if (b1) b1.onclick = () => native({ type: 'notif' });
-      if (b2) b2.onclick = async () => { await dispatch('push_test'); toast('يوصلك خلال دقيقتين إلى خمس'); };
+      if (b2) b2.onclick = async () => { await dispatch('push_test'); toast('يصلك خلال دقيقتين إلى خمس دقائق'); };
     };
     native({ type: 'notif_state' });
     return;
   }
   const [st, pj] = await Promise.all([pushState(), getJSON('push.json', {}).catch(() => ({}))]);
   if (!pj.public_key && !sessionStorage.getItem('misbah_pset')) { sessionStorage.setItem('misbah_pset', 1); dispatch('push_setup').catch(() => {}); }   // first time: make the keys in the background
-  const msg = { on: '<span class="chip ok">مفعّلة على هذا الجوال</span>', off: '<span class="chip warn">غير مفعّلة على هذا الجوال</span>', denied: '<span class="chip bad">مرفوضة من إعدادات الجوال</span>', unsupported: '<span class="chip bad">المتصفح ما يدعمها</span>' }[st];
+  const msg = { on: '<span class="chip ok">مفعّلة على هذا الجهاز</span>', off: '<span class="chip warn">غير مفعّلة على هذا الجهاز</span>', denied: '<span class="chip bad">مرفوضة من إعدادات الجهاز</span>', unsupported: '<span class="chip bad">المتصفح لا يدعمها</span>' }[st];
   box.innerHTML = `<div class="row"><b class="grow">إشعارات التطبيق</b>${msg}</div>
-    ${isIOS() && !standalone() ? '<div class="mut">في الآيفون: أضف التطبيق للشاشة الرئيسية (مشاركة ← إضافة إلى الشاشة الرئيسية) وافتحه من هناك، بعدها فعّل الإشعارات.</div>' : ''}
-    ${st === 'denied' ? '<div class="mut">افتح إعدادات الجوال ← الإشعارات ← المتصفح أو التطبيق، واسمح بها.</div>' : ''}
-    ${st === 'off' ? '<button class="btn" id="pon">فعّل الإشعارات على هذا الجوال</button>' : ''}
-    ${st === 'on' ? '<div class="btns"><button class="btn sec" id="ptest">أرسل إشعار تجربة</button><button class="btn sec" id="poff">أوقفها هنا</button></div>' : ''}
-    ${!pj.public_key ? '<div class="mut small">أول مرة يجهّز مفاتيح الإشعارات، تاخذ دقيقتين.</div>' : ''}`;
+    ${isIOS() && !standalone() ? '<div class="mut">على آيفون: أضف التطبيق إلى الشاشة الرئيسية (مشاركة ← إضافة إلى الشاشة الرئيسية) وافتحه منها، ثم فعّل الإشعارات.</div>' : ''}
+    ${st === 'denied' ? '<div class="mut">افتح إعدادات الجهاز ← الإشعارات ← المتصفح أو التطبيق، واسمح بها.</div>' : ''}
+    ${st === 'off' ? '<button class="btn" id="pon">تفعيل الإشعارات على هذا الجهاز</button>' : ''}
+    ${st === 'on' ? '<div class="btns"><button class="btn sec" id="ptest">إرسال إشعار تجريبي</button><button class="btn sec" id="poff">إيقافها على هذا الجهاز</button></div>' : ''}
+    ${!pj.public_key ? '<div class="mut small">يتطلب تجهيز مفاتيح الإشعارات أول مرة قرابة دقيقتين.</div>' : ''}`;
   const on = (id, fn) => { const b = $('#' + id); if (b) b.onclick = fn; };
   on('pon', async () => {
     const perm = await Notification.requestPermission();             // ask right away, while you tapped
     if (perm !== 'granted') return pushCard();
     const j = await getJSON('push.json', {});
-    if (!j.public_key) return toast('ثواني، يجهّز مفاتيح الإشعارات. جرّب بعد دقيقتين', 1);
+    if (!j.public_key) return toast('جارٍ تجهيز مفاتيح الإشعارات، يرجى المحاولة بعد دقيقتين', 1);
     try {
       const reg = await navigator.serviceWorker.ready;
       let sub = await reg.pushManager.getSubscription();
@@ -519,14 +593,14 @@ async function pushCard() {
       sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(j.public_key) });
       const name = isIOS() ? 'آيفون' : /android/i.test(navigator.userAgent) ? 'أندرويد' : 'كمبيوتر';
       await updJSON('push.json', x => { x.subs = (x.subs || []).filter(v => v.id !== devId() && v.sub.endpoint !== sub.endpoint); x.subs.push({ id: devId(), name, at: new Date().toISOString(), sub: sub.toJSON() }); });
-      localStorage.setItem('misbah_push', sub.endpoint); toast('تفعّلت الإشعارات ✓'); pushCard();
-    } catch (e) { toast('ما قدرت أفعّلها: ' + e.message, 1); }
+      localStorage.setItem('misbah_push', sub.endpoint); toast('تم تفعيل الإشعارات ✓'); pushCard();
+    } catch (e) { toast('تعذّر التفعيل: ' + e.message, 1); }
   });
-  on('ptest', async () => { await dispatch('push_test'); toast('يوصلك خلال دقيقة إلى دقيقتين'); });
+  on('ptest', async () => { await dispatch('push_test'); toast('يصلك خلال دقيقة إلى دقيقتين'); });
   on('poff', async () => {
     const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
     if (sub) { await updJSON('push.json', x => { x.subs = (x.subs || []).filter(v => v.sub.endpoint !== sub.endpoint); }); await sub.unsubscribe(); }
-    localStorage.removeItem('misbah_push'); toast('وقفت الإشعارات في هذا الجوال'); pushCard();
+    localStorage.removeItem('misbah_push'); toast('أُوقفت الإشعارات على هذا الجهاز'); pushCard();
   });
 }
 
@@ -536,7 +610,7 @@ async function finishConnect() {   // back from Salla / Snapchat with a one-time
   const q = new URLSearchParams(location.search), code = q.get('code'), prov = q.get('state') === 'snap' ? 'snap' : 'salla';   // Salla's own install link comes back without our state
   if (!code || !['salla', 'snap'].includes(prov)) return;
   history.replaceState(null, '', REDIRECT() + '#settings');
-  try { await dispatch('oauth', prov, JSON.stringify({ code, redirect: REDIRECT() })); toast('يكمّل الربط… يجيك إشعار خلال دقيقتين'); }
+  try { await dispatch('oauth', prov, JSON.stringify({ code, redirect: REDIRECT() })); toast('جارٍ إكمال الربط، وسيصلك إشعار خلال دقيقتين'); }
   catch (e) { toast(e.message, 1); }
 }
 async function route() {
@@ -548,7 +622,7 @@ async function route() {
     if (page === 'ad' && id) return await adPage(id);
     return await ({ home: homePage, ads: adsPage, products: productsPage, settings: settingsPage, setup: setupPage }[page] || homePage)();
   } catch (e) {
-    paint(hero('المصباح إعلانات', '') + `<div class="card"><b>ما قدرت أقرأ البيانات</b><div class="mut">${esc(e.message)}</div><button class="btn" onclick="route()">جرّب مرة ثانية</button></div>`, page);
+    paint(hero('المصباح إعلانات', '') + `<div class="card"><b>تعذّرت قراءة البيانات</b><div class="mut">${esc(e.message)}</div><button class="btn" onclick="route()">إعادة المحاولة</button></div>`, page);
   }
 }
 window.addEventListener('hashchange', route);
