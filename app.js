@@ -566,7 +566,7 @@ async function settingsPage() {
     location.href = url;
   };
   $('#c_salla').onclick = () => connect('salla'); $('#c_snap').onclick = () => connect('snap');
-  const showDiag = d => { if (!d || !$('#diagres')) return; $('#diagres').innerHTML = `آخر فحص: ${esc((d.time || '').replace('T', ' ').slice(0, 16))}<br>` + (d.checks || []).map(c => `<div style="margin-top:6px;color:${c.ok ? 'var(--ok)' : 'var(--bad)'}"><b>${c.ok ? '✓' : '✗'} ${esc(c.name)}</b><br><span class="mut small" style="direction:ltr;unicode-bidi:plaintext">${esc(c.msg)}</span></div>`).join(''); };
+  const showDiag = d => { if (!d || !$('#diagres')) return; $('#diagres').innerHTML = `آخر فحص: ${esc(d.time ? new Date(d.time).toLocaleString('ar-SA-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }) : '')}<br>` + (d.checks || []).map(c => `<div style="margin-top:6px;color:${c.ok ? 'var(--ok)' : 'var(--bad)'}"><b>${c.ok ? '✓' : '✗'} ${esc(c.name)}</b><br><span class="mut small" style="direction:ltr;unicode-bidi:plaintext">${esc(c.msg)}</span></div>`).join(''); };
   getJSON('diagnostics.json').then(showDiag).catch(() => { });
   $('#diagbtn').onclick = async () => {
     try { await dispatch('diag'); toast('بدأ الفحص، وستصلك النتيجة خلال دقيقة تقريباً'); $('#diagres').textContent = 'جارٍ الفحص…';
