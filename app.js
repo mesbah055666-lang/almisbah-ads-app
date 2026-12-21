@@ -19,7 +19,7 @@ async function libAds() {     // full ad templates from the creative library (li
 }
 const STATUS = { new: ['جديد', ''], making: ['قيد التجهيز', 'warn'], ready: ['بانتظار موافقتك', 'warn'], approved: ['تمت الموافقة', 'ok'],
   publishing: ['جارٍ النشر', 'warn'], published: ['منشور', 'ok'], failed: ['تعذّر', 'bad'], skipped: ['فات موعده', 'bad'] };
-const ACTION_AR = { add_text: 'إعلان من نص', diag: 'فحص الخدمات', lib_index: 'تحديث فهرس المكتبة', remix: 'تغيير الموسيقى', push_setup: 'تجهيز الإشعارات', push_test: 'إشعار تجريبي', oauth: 'إكمال الربط', sync: 'تحديث المنتجات من سلة', add_url: 'إعلان من رابط', make: 'إنشاء الإعلان', redo: 'إعادة إنشاء الإعلان', make_product: 'إنشاء إعلان لمنتج',
+const ACTION_AR = { voices: 'تحديث قائمة الأصوات', add_text: 'إعلان من نص', diag: 'فحص الخدمات', lib_index: 'تحديث فهرس المكتبة', remix: 'تغيير الموسيقى', push_setup: 'تجهيز الإشعارات', push_test: 'إشعار تجريبي', oauth: 'إكمال الربط', sync: 'تحديث المنتجات من سلة', add_url: 'إعلان من رابط', make: 'إنشاء الإعلان', redo: 'إعادة إنشاء الإعلان', make_product: 'إنشاء إعلان لمنتج',
   prepare: 'تجهيز إعلان الموعد', publish: 'النشر على سناب', remind: 'تذكير', expire: 'موعد فائت', tick: 'فحص المواعيد', check: 'فحص المواعيد' };
 
 // ------------------------------------------------------------------ appearance (saved on this device)
@@ -298,7 +298,7 @@ async function adPage(aid) {
      <select id="mus"><option value="">جارٍ تحميل المقاطع…</option></select><button class="btn sec" id="remix">تغيير الموسيقى (دقيقة تقريباً)</button></div>` : ''}
    ${m.composition && !m.composition.legacy ? `<div class="card"><b>تركيبة الإعلان</b><div class="mut small">${m.composition.base_name ? 'مبني على قالب «' + esc(m.composition.base_name) + '»' : 'مركّب من الصفر'} · ${esc({ mix: 'مزج من قوالب مختلفة', free: 'تركيب حر', whole: 'قالب كامل' }[m.composition.mode] || m.composition.mode || '')}${m.compose_why ? '<br>' + esc(m.compose_why) : ''}</div><a class="btn sec" href="studio.html">افتح لوحة المكتبات</a></div>` : ''}
    <div class="card"><b>نص المنشور على سناب</b><textarea id="cap" maxlength="160">${esc(m.caption || '')}</textarea><button class="btn sec" id="savecap">حفظ النص</button></div>
-   ${vo.hook ? `<div class="card"><b>نص التعليق الصوتي</b>${['hook', 'hero', 'specs', 'price', 'cta'].map(k => vo[k] ? `<div class="vo">${esc(vo[k])}</div>` : '').join('')}<div class="mut small">المعلّق: <b>${esc(m.speaker ? m.speaker.name : ({ eleven: 'ElevenLabs', elevenlabs: 'ElevenLabs', lahajati: 'لهجاتي', edge: 'المجاني' }[m.voice] || m.voice || '—'))}</b>${m.speaker ? ' (' + esc(m.speaker.provider) + ')' : ''} · الإيقاع: <b>${esc({ fast: 'سريع', medium: 'متوسط', slow: 'هادئ' }[m.pace] || '—')}</b> · المدة ${num(Math.round(m.total || 0))} ثانية</div></div>` : ''}
+   ${vo.hook ? `<div class="card"><b>نص التعليق الصوتي</b>${['hook', 'hero', 'specs', 'price', 'cta'].map(k => vo[k] ? `<div class="vo">${esc(vo[k])}</div>` : '').join('')}<div class="mut small">المعلّق: <b>${esc(m.speaker ? m.speaker.name : ({ eleven: 'ElevenLabs', elevenlabs: 'ElevenLabs', lahajati: 'لهجاتي', edge: 'المجاني' }[m.voice] || m.voice || '—'))}</b>${m.speaker ? ' (' + esc(m.speaker.provider) + ')' : ''} · الإيقاع: <b>${esc({ fast: 'سريع', medium: 'متوسط', slow: 'هادئ', fixed: 'ثابت' }[m.pace] || '—')}${m.speech_speed ? ' ×' + m.speech_speed : ''}</b> · المدة ${num(Math.round(m.total || 0))} ثانية</div></div>` : ''}
    <div class="card"><div class="kv"><b>المنتج</b><a href="${esc(m.product.url)}" target="_blank" rel="noopener">${esc(m.product.name)}</a><b>السعر</b><span>${m.product.price ? num(m.product.price) + ' ر.س' : '—'}</span><b>المصدر</b><span>${esc({ url: 'رابط', catalog: 'من التصنيفات', picked: 'اختيار يدوي' }[m.source] || m.source)}</span></div>
     <button class="btn bad" id="del">حذف الإعلان</button></div>`, 'ads');
   watchJobs();
@@ -441,9 +441,13 @@ async function settingsPage() {
    <h2>الصوت</h2>
    <div class="card">
     ${seg('voice_provider', s.voice_provider, [['elevenlabs', 'ElevenLabs'], ['lahajati', 'لهجاتي'], ['edge', 'مجاني'], ['none', 'بدون']])}
-    <b>سرعة الإلقاء</b>${seg('pace', s.pace || 'auto', [['auto', 'متنوعة'], ['fast', 'سريعة'], ['medium', 'متوسطة'], ['slow', 'هادئة']])}
-    <div class="mut small">«متنوعة»: يختار المحرك لكل إعلان إيقاعاً سريعاً أو متوسطاً أو هادئاً، مع تفاوت بين الجمل.</div>
-    <div data-show="elevenlabs"><label class="f">أصوات ElevenLabs (معرّف الصوت Voice ID، كل معرّف في سطر)<textarea id="eleven_voice_ids" dir="ltr" placeholder="voice id 1&#10;voice id 2&#10;voice id 3">${esc([...(s.eleven_voice_ids || []), ...(s.eleven_voice_id && !(s.eleven_voice_ids || []).includes(s.eleven_voice_id) ? [s.eleven_voice_id] : [])].join('\n'))}</textarea><span class="mut small">أضف أكثر من صوت (رجالية ونسائية) ليتنقّل البرنامج بينها، مع تفاوت طفيف في السرعة والحماس في كل إعلان.</span></label>
+    <label class="f">سرعة الإلقاء: <b id="spv">×${Number(s.speech_speed || 1.25).toFixed(2)}</b><input type="range" id="speech_speed" min="0.9" max="1.8" step="0.05" value="${esc(s.speech_speed || 1.25)}"></label>
+    <div class="mut small">١٫٠ سرعة الكلام الطبيعية، و١٫٢٥ أسرع بوضوح (الافتراضي)، و١٫٥ فما فوق سريع جداً.</div>
+    ${sw('pace_vary', 'تنويع السرعة بين الإعلانات (أسرع وأبطأ قليلاً حول السرعة المحددة)', !!s.pace_vary)}
+    <div data-show="elevenlabs"><label class="f">أصوات ElevenLabs (معرّف الصوت Voice ID، كل معرّف في سطر)<textarea id="eleven_voice_ids" dir="ltr" placeholder="voice id 1&#10;voice id 2&#10;voice id 3">${esc([...(s.eleven_voice_ids || []), ...(s.eleven_voice_id && !(s.eleven_voice_ids || []).includes(s.eleven_voice_id) ? [s.eleven_voice_id] : [])].join('\n'))}</textarea><span class="mut small">أضف معرّفات أصواتك هنا، ثم اختر الصوت الافتراضي من القائمة أدناه.</span></label>
+     <div class="f"><b>الصوت الافتراضي</b><div id="voicelist" class="mut small">جارٍ تحميل أسماء الأصوات…</div></div>
+     ${sw('voice_rotate', 'تنويع الأصوات بين الإعلانات (بدلاً من الصوت الافتراضي دائماً)', !!s.voice_rotate)}
+     <button class="btn sec" id="voicesbtn" type="button">تحديث أسماء الأصوات وعيّناتها</button>
      <label class="f">النموذج<select id="eleven_model">${[['eleven_multilingual_v2', 'Multilingual v2 (ثابت)'], ['eleven_v3', 'v3 (أكثر تعبير)'], ['eleven_flash_v2_5', 'Flash 2.5 (أرخص)']].map(([v, t]) => `<option value="${v}" ${s.eleven_model === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
     <div data-show="lahajati"><label class="f">معرّفات أصوات لهجاتي (id_voice، كل معرّف في سطر)<textarea id="lahajati_voice_ids" dir="ltr">${esc([...(s.lahajati_voice_ids || []), ...(s.lahajati_voice_id && !(s.lahajati_voice_ids || []).includes(s.lahajati_voice_id) ? [s.lahajati_voice_id] : [])].join('\n'))}</textarea></label>
      <div class="btns"><label class="f">رقم اللهجة<input type="text" id="lahajati_dialect_id" dir="ltr" value="${esc(s.lahajati_dialect_id || '')}"></label><label class="f">رقم الأداء<input type="text" id="lahajati_performance_id" dir="ltr" value="${esc(s.lahajati_performance_id || '')}"></label></div>
@@ -458,7 +462,8 @@ async function settingsPage() {
     <label class="f">زر الطلب<input type="text" id="cta" value="${esc(s.cta || 'اطلبه الآن')}"></label>
     <label class="f">ملاحظة التوصيل (اختياري)<input type="text" id="delivery_note" value="${esc(s.delivery_note || '')}" placeholder="مثال: التوصيل داخل ضباء"></label>
     <label class="f">هاشتاقات<input type="text" id="hashtags" value="${esc((s.hashtags || []).join(' '))}"></label>
-    ${sw('tamara', 'اذكر التقسيط مع تمارا', s.tamara)}
+    <div class="f"><b>تصنيفات التقسيط مع تمارا</b><div class="mut small">منتجات هذه التصنيفات يُذكر فيها التقسيط مع تمارا دائماً. تظهر التصنيفات بعد ربط سلة وتحديث المنتجات.</div><div id="tamcats" class="mut small">جارٍ التحميل…</div></div>
+    ${sw('tamara', 'ذكر التقسيط مع تمارا لبقية المنتجات أيضاً', s.tamara)}
    </div>
    <h2>الربط</h2>
    <div class="card">
@@ -482,6 +487,17 @@ async function settingsPage() {
   $('#th_custom').oninput = e => { $$('#sw button').forEach(x => x.classList.remove('on')); const l = $('#sw .custom'); l.classList.add('on'); l.style.background = e.target.value; applyTheme({ ...theme(), name: 'مخصص', custom: e.target.value }); };
   $('#th_font').onchange = e => applyTheme({ ...theme(), font: e.target.value });
   $('#th_dark').onchange = e => applyTheme({ ...theme(), dark: e.target.checked });
+  $('#speech_speed').oninput = e => $('#spv').textContent = '×' + Number(e.target.value).toFixed(2);
+  const showVoices = d => {
+    const ids = $('#eleven_voice_ids').value.split(/[\s,]+/).filter(Boolean), by = {}; ((d && d.voices) || []).forEach(v => by[v.id] = v);
+    const cur = s.eleven_voice_id || ids[0];
+    $('#voicelist').innerHTML = ids.length ? ids.map(id => { const v = by[id] || { id, name: id }; return `<label class="vrow"><input type="radio" name="dvoice" value="${esc(id)}" ${id === cur ? 'checked' : ''}><span class="grow"><b>${esc(v.name)}</b>${v.gender ? ` <span class="mut small">· ${esc({ female: 'نسائي', male: 'رجالي' }[v.gender] || v.gender)}${v.accent ? ' · ' + esc(v.accent) : ''}</span>` : ''}</span>${v.preview ? `<button type="button" class="play" data-src="${esc(v.preview)}">▶</button>` : ''}</label>`; }).join('') : 'أضف معرّف صوت واحداً على الأقل.';
+    $$('#voicelist .play').forEach(b => b.onclick = e => { e.preventDefault(); if (window._va) window._va.pause(); window._va = new Audio(b.dataset.src); window._va.play(); });
+  };
+  getJSON('voices.json').then(d => { showVoices(d); if (!d) dispatch('voices').catch(() => { }); }).catch(() => showVoices(null));
+  $('#voicesbtn').onclick = async () => { try { await dispatch('voices'); toast('جارٍ جلب أسماء الأصوات وعيّناتها، تظهر خلال دقيقة تقريباً'); setTimeout(() => getJSONfresh('voices.json').then(showVoices), 60000); } catch (e) { toast(e.message, 1); } };
+  getJSON('catalog.json', { categories: [] }).then(c => { const cats = (c && c.categories) || [], on = new Set((s.tamara_categories || []).map(String));
+    $('#tamcats').innerHTML = cats.length ? `<div class="chips">${cats.map(x => `<label class="chipc"><input type="checkbox" name="tamcat" value="${esc(x.id)}" ${on.has(String(x.id)) ? 'checked' : ''}>${esc(x.name)}</label>`).join('')}</div>` : 'لا توجد تصنيفات بعد.'; }).catch(() => { $('#tamcats').textContent = 'تعذّر تحميل التصنيفات.'; });
   const showVoice = () => { const v = $('[data-seg=voice_provider] .on').dataset.val; $$('[data-show]').forEach(x => x.style.display = x.dataset.show === v ? '' : 'none'); };
   $$('[data-seg]').forEach(g => $$('button', g).forEach(b => b.onclick = () => { $$('button', g).forEach(x => x.classList.remove('on')); b.classList.add('on'); if (g.dataset.seg === 'voice_provider') showVoice(); if (g.dataset.seg === 'mode') $('#noreview').style.display = b.dataset.val === 'auto' ? 'none' : ''; }));
   showVoice(); pushCard(); drawTracks(s);
@@ -516,7 +532,9 @@ async function settingsPage() {
         $$('[data-seg]').forEach(g => { const on = $('.on', g); if (on) x[g.dataset.seg] = on.dataset.val; });   // nothing picked = keep the saved value
         x.music_mode = $('#music_mode').value;
         ['eleven_voice_ids', 'lahajati_voice_ids'].forEach(k => { x[k] = $('#' + k).value.split(/[\s,]+/).filter(Boolean); });
-        x.eleven_voice_id = x.eleven_voice_ids[0] || ''; x.lahajati_voice_id = x.lahajati_voice_ids[0] || '';
+        const dv = ($('[name=dvoice]:checked') || {}).value; x.eleven_voice_id = dv && x.eleven_voice_ids.includes(dv) ? dv : (x.eleven_voice_ids.includes(s.eleven_voice_id) ? s.eleven_voice_id : x.eleven_voice_ids[0] || '');
+        if ($$('[name=tamcat]').length) x.tamara_categories = $$('[name=tamcat]:checked').map(c => c.value);
+        x.speech_speed = Number($('#speech_speed').value); x.pace_vary = $('#pace_vary').checked; x.voice_rotate = $('#voice_rotate').checked; x.lahajati_voice_id = x.lahajati_voice_ids[0] || '';
         x.sfx_pack = $('#sfx_pack').value;
         x.mix_rate = Number($('#mix_rate').value); x.legacy_share = Number($('#legacy_share').value); x.industry = $('#industry').value; x.ai_compose = $('#ai_compose').checked;
         ['salla_client_id', 'snap_client_id', 'snap_profile_id', 'eleven_model', 'lahajati_dialect_id', 'lahajati_performance_id', 'claude_model', 'brand', 'store_url', 'cta', 'delivery_note'].forEach(k => x[k] = $('#' + k).value.trim());
