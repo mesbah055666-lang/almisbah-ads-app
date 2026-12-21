@@ -24,12 +24,21 @@ const GROUPS = [
   { key: 'fx', name: 'المؤثرات البصرية والصوتية', types: ['overlay', 'sound'], ico: '✦', desc: 'المؤثرات والتصميم الصوتي' },
   { key: 'assets', name: 'الخطوط والأيقونات والعناصر', types: ['font', 'icon', 'graphic'], ico: '◆', desc: 'الطباعة والعناصر الجرافيكية' },
   { key: 'collections', name: 'مجموعات الألوان', types: ['collection'], ico: '◐', desc: 'أزواج ألوان متناسقة مع خطوطها وخلفياتها' },
+  { key: 'fontsets', name: 'مجموعات الخطوط', types: ['fontset'], ico: 'خ', desc: 'خط للعناوين وخط للنصوص يتناسقان معاً' },
   { key: 'logos', name: 'الشعارات', types: ['logo'], ico: '✪', desc: 'أنماط الشعار وموضعه في الفيديو' },
 ];
-const TYPE_AR = { collection: 'مجموعة ألوان', logo: 'شعار', ad: 'قالب إعلان', scene: 'مشهد', text_fx: 'حركة نص', product_fx: 'حركة منتج', transition: 'انتقال', background: 'خلفية', frame: 'إطار', overlay: 'مؤثر بصري', sound: 'مؤثر صوتي', font: 'خط', icon: 'أيقونة', graphic: 'عنصر جرافيكي' };
-const PREFIX = { collection: 'col-', logo: 'logo-', ad: 'ad-', scene: 'sc-', text_fx: 'tx-', product_fx: 'pr-', transition: 'tr-', background: 'bg-', frame: 'fr-', overlay: 'ov-', sound: 'snd-', font: 'font-', icon: 'ic-', graphic: 'gr-' };
+const TYPE_AR = { fontset: 'مجموعة خطوط', collection: 'مجموعة ألوان', logo: 'شعار', ad: 'قالب إعلان', scene: 'مشهد', text_fx: 'حركة نص', product_fx: 'حركة منتج', transition: 'انتقال', background: 'خلفية', frame: 'إطار', overlay: 'مؤثر بصري', sound: 'مؤثر صوتي', font: 'خط', icon: 'أيقونة', graphic: 'عنصر جرافيكي' };
+const PREFIX = { fontset: 'fs-', collection: 'col-', logo: 'logo-', ad: 'ad-', scene: 'sc-', text_fx: 'tx-', product_fx: 'pr-', transition: 'tr-', background: 'bg-', frame: 'fr-', overlay: 'ov-', sound: 'snd-', font: 'font-', icon: 'ic-', graphic: 'gr-' };
 const TYPES = Object.keys(TYPE_AR);
 const PAGE = 25;
+const fam = id => 'LIB-' + id;
+const FONTS_LOADED = {};
+async function loadFontFace(id) {   // draws the sample in the real font files from the library
+  if (!id || FONTS_LOADED[id]) return; const it = await loadItem(id); if (!it) return;
+  const faces = it.faces || (it.file ? [{ src: it.file }] : []);
+  await Promise.all(faces.map(f => { const ff = new FontFace(fam(id), `url(${/^https?:/.test(f.src) ? f.src : RAW() + f.src})`, { weight: String(f.weight || 400), ...(f.range ? { unicodeRange: f.range } : {}) }); return ff.load().then(x => document.fonts.add(x)).catch(() => null); }));
+  FONTS_LOADED[id] = 1;
+}
 const cRGB = c => [1, 3, 5].map(i => parseInt(String(c || '#000000').slice(i, i + 2), 16) || 0);
 const cLum = c => { const [r, g, b] = cRGB(c).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
 const cContrast = (a, b) => { const x = cLum(a), y = cLum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
@@ -227,6 +236,7 @@ async function previewRecipe(it) {
     case 'frame': rec.frame = it.id; return { rec, from: 0, to: 6 };
     case 'overlay': rec.overlays = [it.id]; return { rec, from: 0, to: 6 };
     case 'font': rec.fonts = { head: it.id, body: it.id }; return { rec, from: 0, to: 6 };
+    case 'fontset': rec.fonts = { ...(it.fonts || {}) }; return { rec, from: 0, to: 15.6 };
     case 'collection': { const c = it.colors || {}; rec.palette = { acc: c.acc, acc2: c.acc2, head: c.head, card: c.card, card_ink: c.card_ink, tx: (c.tx || []).length ? c.tx : [c.acc, c.acc2].filter(Boolean), bg: c.bg, bg2: c.bg2, fixed: true }; if (c.ink) rec.ink = c.ink;
       const mode = it.bg_mode || 'palette'; if (c.acc && !c.bg) { rec.palette.bg = mixC(c.acc, '#000000', .75); rec.palette.bg2 = mixC(c.acc, '#000000', .45); } const pb = ofType('background').filter(e => /^bg-palette/.test(e.id)).map(e => e.id); if (mode !== 'library' && pb.length && (mode === 'palette' || !(it.backgrounds || []).length || Math.random() < .5)) { rec.bg = pb[Math.floor(Math.random() * pb.length)];
         const P = rec.palette, mid = mixC(P.bg, P.bg2 || P.bg, .5), light = cLum(mid) > .4;   // the same readability fixes the video engine makes
@@ -281,6 +291,7 @@ function playSound(it) {
 
 // ------------------------------------------------------------------ قوالب البداية للعناصر الجديدة
 const STARTERS = {
+  fontset: { fonts: { head: 'font-readex-pro', body: 'font-tajawal' }, tags: [] },
   collection: { colors: { acc: '#3120ff', acc2: '#4fe3ff', bg: '#0b0930', bg2: '#2a1f9e', ink: '#ffffff', head: '#4fe3ff', card: '#ffffff', card_ink: '#14123a', tx: ['#3120ff', '#4fe3ff'] }, bg_mode: 'palette', fonts: { head: 'font-tajawal', body: 'font-tajawal' }, backgrounds: [], overlays: [] },
   scene: { roles: ['hero'], params: {}, css: '.X .title{color:var(--ink);font-family:var(--fh)}', code:
 `// المشهد: يرسم جزءاً واحداً من الإعلان. api يوفّر البيانات والأدوات.
@@ -383,12 +394,16 @@ async function libPage(key) {
   const shown = list.slice((st.page - 1) * PAGE, st.page * PAGE);
   frame(g.name, `<a href="#">الاستوديو</a> / المكتبات / ${g.name}`, `<button class="btn sec" id="expf">تصدير النتائج</button><button class="btn" id="new">+ إضافة ${g.types.length === 1 ? TYPE_AR[g.types[0]] : 'عنصر'}</button>`);
   let extra = '';
-  if (key === 'collections' || key === 'logos') {
+  if (key === 'collections' || key === 'logos' || key === 'fontsets') {
     const SET = await getSettings().catch(() => ({}));
     if (key === 'collections') extra = `<div class="card"><h3>طريقة تلوين الإعلانات</h3><div class="hint">يختار المحرك في كل فيديو مجموعة ألوان من المجموعات المفعّلة (ألوان النصوص والعناوين والخلفية والبطاقات والانتقالات)، فيبقى التصميم متناسقاً ويتنوع من فيديو لآخر. جميع المجموعات مفعّلة افتراضياً، ويمكنك تعطيل أي مجموعة أو حذفها أو إضافة مجموعة جديدة.</div>
       <div class="fg"><label class="f">مصدر الألوان<select id="pmode">${[['collection', 'زوج من مجموعات الألوان في كل فيديو'], ['mix', 'مزيج بين المجموعات وألوان القوالب'], ['template', 'ألوان القالب نفسه'], ['store', 'ألوان المتجر الثابتة']].map(([v, n]) => `<option value="${v}" ${(SET.palette_mode || 'collection') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <div class="f">المجموعات المعطّلة<div class="hint" style="margin:0">${(SET.collections_off || []).length ? num(SET.collections_off.length) + ' مجموعة' : 'لا يوجد'}</div></div></div>
       <div style="margin-top:12px"><button class="btn" id="savep">حفظ</button></div></div>`;
+    else if (key === 'fontsets') extra = `<div class="card"><h3>خطوط الإعلانات</h3><div class="hint">يختار المحرك في كل فيديو مجموعة خطوط من المجموعات المفعّلة: خط للعناوين وخط للنصوص مختاران ليتناسقا معاً، ويتغيّر من فيديو لآخر. جميع المجموعات مفعّلة افتراضياً، ويمكنك تعطيل أي مجموعة أو حذفها أو إضافة مجموعة جديدة.</div>
+      <label class="switch">استخدام مجموعات الخطوط في الإعلانات<input type="checkbox" id="fsuse" ${SET.fontsets_use !== false ? 'checked' : ''}></label>
+      <div class="hint" style="margin:0">عند الإيقاف تُستخدم خطوط القالب أو مجموعة الألوان. المجموعات المعطّلة: ${(SET.fontsets_off || []).length ? num(SET.fontsets_off.length) : 'لا يوجد'}</div>
+      <div style="margin-top:12px"><button class="btn" id="savefs">حفظ</button></div></div>`;
     else extra = `<div class="card"><h3>إعدادات الشعار في الفيديو</h3><div class="hint">يختار المحرك في كل فيديو أحد الشعارات المستخدمة بما يناسب لون الخلفية، ويضعه في أحد المواضع المختارة.</div>
       <div class="stack"><div class="f">المواضع المسموحة<div class="chk">${[['tr', 'أعلى اليمين'], ['tl', 'أعلى اليسار'], ['tc', 'أعلى الوسط'], ['br', 'أسفل اليمين'], ['bl', 'أسفل اليسار']].map(([v, n]) => `<label><input type="checkbox" name="lpos" value="${v}" ${(SET.logo_positions || ['tr']).includes(v) ? 'checked' : ''}>${n}</label>`).join('')}</div></div>
       <div class="fg"><label class="f">الحجم<select id="lsize">${[['s', 'صغير'], ['m', 'متوسط'], ['l', 'كبير']].map(([v, n]) => `<option value="${v}" ${(SET.logo_size || 'm') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
@@ -407,6 +422,7 @@ async function libPage(key) {
   <div class="card tbl">${shown.length ? table(shown) : '<div class="empty">لا توجد عناصر مطابقة للفلاتر الحالية.</div>'}
   ${pages > 1 ? `<div class="pager"><button data-p="${st.page - 1}" ${st.page === 1 ? 'disabled' : ''}>السابق</button>${Array.from({ length: pages }, (_, i) => i + 1).filter(p => p === 1 || p === pages || Math.abs(p - st.page) < 3).map(p => `<button data-p="${p}" class="${p === st.page ? 'on' : ''}">${num(p)}</button>`).join('')}<button data-p="${st.page + 1}" ${st.page === pages ? 'disabled' : ''}>التالي</button></div>` : ''}</div>`;
   bindRows();
+  if ($('#savefs')) $('#savefs').onclick = async () => { try { await saveSettings({ fontsets_use: $('#fsuse').checked }, 'studio: font sets'); toast('حُفظت الإعدادات.'); } catch (e) { toast(e.message, 1); } };
   if ($('#savep')) $('#savep').onclick = async () => { try { await saveSettings({ palette_mode: $('#pmode').value }, 'studio: colour mode'); toast('حُفظت الإعدادات.'); } catch (e) { toast(e.message, 1); } };
   if ($('#savel')) $('#savel').onclick = async () => { const pos = $$('[name=lpos]:checked').map(c => c.value); if (!pos.length) return toast('يرجى اختيار موضع واحد على الأقل.', 1); try { await saveSettings({ logo_positions: pos, logo_size: $('#lsize').value, logo_style: $('#lstyle').value, show_logo: $('#lshow').checked }, 'studio: logo settings'); toast('حُفظت إعدادات الشعار.'); } catch (e) { toast(e.message, 1); } };
   let tm; $('#q').oninput = e => { clearTimeout(tm); tm = setTimeout(() => { st.q = e.target.value; st.page = 1; libPage(key).then(() => { const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }); }, 350); };
@@ -430,7 +446,7 @@ async function itemPage(id, newType) {
   else { frame('جارٍ الفتح…', ''); content().innerHTML = loading('جارٍ فتح العنصر…'); it = await loadItem(id); if (!it) { frame('العنصر غير موجود', '<a href="#">الاستوديو</a>'); content().innerHTML = '<div class="card empty">لم يُعثر على هذا العنصر، وربما حُذف.</div>'; return; } it = JSON.parse(JSON.stringify(it)); }
   const T = it.type, g = GROUPS.find(x => x.types.includes(T)); sidebar(g.key);
   frame(isNew ? `إضافة ${TYPE_AR[T]}` : nameOf(it), `<a href="#">الاستوديو</a> / <a href="#lib/${g.key}">${g.name}</a> / ${isNew ? 'عنصر جديد' : `<span class="code-id">${esc(it.id)}</span>`}`);
-  const canPreview = ['ad', 'scene', 'text_fx', 'product_fx', 'transition', 'background', 'frame', 'overlay', 'font', 'collection'].includes(T);
+  const canPreview = ['ad', 'scene', 'text_fx', 'product_fx', 'transition', 'background', 'frame', 'overlay', 'font', 'collection', 'fontset'].includes(T);
   const opts = (type, cur, none) => (none ? '<option value="">— بدون —</option>' : '') + ofType(type).filter(e => !e.legacy).map(e => `<option value="${esc(e.id)}" ${e.id === cur ? 'selected' : ''}>${esc(nameOf(e))}</option>`).join('');
   const multi = (type, cur, name) => `<div class="chk scroll">${ofType(type).map(e => `<label><input type="checkbox" name="${name}" value="${esc(e.id)}" ${(cur || []).includes(e.id) ? 'checked' : ''}>${esc(nameOf(e))}</label>`).join('')}</div>`;
   const sceneOpts = (role, cur) => ofType('scene').filter(e => (e.roles || []).includes(role)).map(e => `<option value="${esc(e.id)}" ${e.id === cur ? 'selected' : ''}>${esc(nameOf(e))}</option>`).join('');
@@ -465,10 +481,14 @@ async function itemPage(id, newType) {
     <div class="f">عينة الألوان<span class="m">تتغير مباشرة مع كل لون تختاره، وتُظهر ألوان الخطوط كما ستبدو في الفيديو.</span><div id="c_sample"></div><div id="c_warn" class="hint" style="margin:0"></div></div>
     <div class="fg">${COLF.map(([k, label, opt]) => { const v = k === 'tx1' ? ((it.colors || {}).tx || [])[0] : k === 'tx2' ? ((it.colors || {}).tx || [])[1] : (it.colors || {})[k]; return `<div class="f">${label}<div style="display:flex;gap:8px;align-items:center"><input type="color" data-col="${k}" value="${esc(v || (k === 'acc' ? '#3120ff' : k === 'acc2' ? '#4fe3ff' : '#ffffff'))}" style="width:64px;height:42px;border:1px solid var(--line);border-radius:9px;flex:none" ${opt && !v ? 'disabled' : ''}><input type="text" data-hex="${k}" value="${esc(v || (k === 'acc' ? '#3120ff' : k === 'acc2' ? '#4fe3ff' : '#ffffff'))}" dir="ltr" maxlength="9" placeholder="#RRGGBB" style="width:110px;font-family:monospace" ${opt && !v ? 'disabled' : ''}>${opt ? `<label class="m" style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-auto="${k}" ${!v ? 'checked' : ''}>تلقائي</label>` : ''}</div></div>`; }).join('')}</div>
     <label class="f">الخلفية<span class="m">«ألوان المجموعة فقط» يعني لا يدخل الفيديو أي لون غير ألوانك. الخلفيات الجاهزة لها ألوانها الخاصة.</span><select id="c_bgmode">${[['palette', 'ألوان المجموعة فقط (مستحسن)'], ['both', 'ألوان المجموعة مع خلفيات جاهزة من المكتبة'], ['library', 'خلفيات جاهزة من المكتبة فقط']].map(([v, n]) => `<option value="${v}" ${(it.bg_mode || 'palette') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-    <div class="fg"><label class="f">خط العناوين<select id="c_fh">${opts('font', (it.fonts || {}).head)}</select></label><label class="f">خط النصوص<select id="c_fb">${opts('font', (it.fonts || {}).body)}</select></label></div>
+    <div class="hint" style="margin:0">الخطوط تأتي من «مجموعات الخطوط». خطوط هذه المجموعة تُستخدم فقط إذا أوقفت مجموعات الخطوط.</div><div class="fg"><label class="f">خط العناوين<select id="c_fh">${opts('font', (it.fonts || {}).head)}</select></label><label class="f">خط النصوص<select id="c_fb">${opts('font', (it.fonts || {}).body)}</select></label></div>
     <div class="f" id="c_libbg" style="${(it.bg_mode || 'palette') === 'palette' ? 'display:none' : ''}">خلفيات جاهزة من المكتبة<span class="m">لها ألوانها الخاصة، ويختار المحرك واحدة منها في بعض الفيديوهات</span>${multi('background', (it.backgrounds || []), 'cbg')}</div>
     <div class="f">المؤثرات المناسبة${multi('overlay', it.overlays, 'cov')}</div>
     <label class="switch">المجموعة مفعّلة (تُستخدم في الإعلانات)<input type="checkbox" id="c_on"></label></div></div>` : ''}
+  ${T === 'fontset' ? `<div class="card"><h3>الخطوط</h3><div class="hint">اختر خطاً للعناوين وخطاً للنصوص يتناسقان معاً. العينة تتغيّر مباشرة.</div>
+    <div class="stack"><div class="fg"><label class="f">خط العناوين<select id="fs_h">${opts('font', (it.fonts || {}).head)}</select></label><label class="f">خط النصوص<select id="fs_b">${opts('font', (it.fonts || {}).body)}</select></label></div>
+    <div id="fs_sample" style="border:1px solid var(--line);border-radius:14px;padding:22px;text-align:center;background:var(--s2,#f6f7fb)"></div>
+    <label class="switch">المجموعة مفعّلة (تُستخدم في الإعلانات)<input type="checkbox" id="fs_on"></label></div></div>` : ''}
   ${T === 'logo' ? `<div class="card"><h3>ملف الشعار</h3><div class="hint">ارفع الشعار بصيغة PNG بخلفية شفافة (أو SVG). يمكنك إضافة أكثر من نمط، ويختار المحرك نمطاً مناسباً لخلفية كل فيديو.</div>
     <div class="stack"><div class="row" style="display:flex;gap:8px"><label class="btn sec">رفع ملف الشعار<input type="file" id="logof" accept="image/png,image/svg+xml,image/webp" hidden></label></div>${it.file ? `<div class="hint code-id" style="margin:0">${esc(it.file)}</div>` : ''}
     <div class="fg"><label class="f">يناسب الخلفيات<select id="l_suits">${[['any', 'جميع الخلفيات'], ['light', 'الخلفيات الفاتحة'], ['dark', 'الخلفيات الداكنة']].map(([v, n]) => `<option value="${v}" ${(it.suits || 'any') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
@@ -513,6 +533,7 @@ async function itemPage(id, newType) {
     if ($('#kw')) x.keywords = split($('#kw').value);
     if ($('#family')) { x.family = $('#family').value.trim(); if ($('#disp').checked) x.display_only = true; else delete x.display_only; }
     if ($('#layers')) { try { x.layers = JSON.parse($('#layers').value || '[]'); } catch (e) { throw new Error('طبقات الصوت ليست بصيغة JSON صحيحة.'); } x.replaces = $('#repl').value || undefined; }
+    if (T === 'fontset') x.fonts = { head: $('#fs_h').value, body: $('#fs_b').value };
     if (T === 'collection') {
       const cv = k => { const a = $(`[data-auto="${k}"]`); return a && a.checked ? '' : $(`[data-col="${k}"]`).value; };
       x.colors = {}; ['acc', 'acc2', 'head', 'ink', 'bg', 'bg2', 'card', 'card_ink'].forEach(k => { const v = cv(k); if (v) x.colors[k] = v; });
@@ -570,15 +591,19 @@ async function itemPage(id, newType) {
   $$('[data-hex]').forEach(h => { const pk = $(`[data-col="${h.dataset.hex}"]`);
     h.oninput = () => { const v = normHex(h.value); h.style.borderColor = v || !h.value ? '' : 'var(--bad,#d33)'; if (v) { pk.value = v; pk.dispatchEvent(new Event('change')); } };
     pk.addEventListener('input', () => { h.value = pk.value; h.style.borderColor = ''; }); });
+  if ($('#fs_sample')) { const drawFs = async () => { const h = $('#fs_h').value, b = $('#fs_b').value; await Promise.all([h, b].map(id => loadFontFace(id).catch(() => null)));
+      $('#fs_sample').innerHTML = `<div style="font:700 40px '${esc(fam(h))}',sans-serif;line-height:1.3">عرض اليوم فقط</div><div style="font:400 20px '${esc(fam(b))}',sans-serif;margin-top:8px;line-height:1.7">شاشة 10.1 بوصة · ذاكرة 64GB · بطارية 6000mAh<br>اطلبه الآن من المتجر</div><div style="font:700 46px '${esc(fam(h))}',sans-serif;margin-top:6px">530 ر.س</div>`; };
+    $('#fs_h').onchange = $('#fs_b').onchange = () => { drawFs(); if ($('#rf')) $('#rf').click(); }; drawFs(); }
   let SET = null;
-  if ($('#c_on') || $('#l_on')) { SET = await getSettings().catch(() => ({})); if ($('#c_on')) $('#c_on').checked = isNew || !(SET.collections_off || []).includes(it.id); if ($('#l_on')) $('#l_on').checked = !(SET.logos || []).length || (SET.logos || []).includes(it.id); }
+  if ($('#c_on') || $('#l_on') || $('#fs_on')) { SET = await getSettings().catch(() => ({})); if ($('#fs_on')) $('#fs_on').checked = isNew || !(SET.fontsets_off || []).includes(it.id); if ($('#c_on')) $('#c_on').checked = isNew || !(SET.collections_off || []).includes(it.id); if ($('#l_on')) $('#l_on').checked = !(SET.logos || []).length || (SET.logos || []).includes(it.id); }
   if ($('#logof')) $('#logof').onchange = async e => { const f = e.target.files[0]; if (!f) return; const ext = f.name.split('.').pop().toLowerCase(); const path = `library/assets/logos/${slug(f.name.replace(/\.[^.]+$/, '')) || 'logo'}-${Date.now().toString(36)}.${ext}`; pending[path] = await fileB64(f); it.file = path; const url = URL.createObjectURL(f); $$('#lgpv div').forEach(d => d.innerHTML = `<img src="${url}" style="max-width:100%;max-height:100%">`); toast('جُهّز الشعار، وسيُرفع عند الحفظ.'); };
   async function saveToggles(id) {
     if (!SET) return;
     const patch = {};
     if ($('#c_on')) { const l = new Set(SET.collections_off || []); $('#c_on').checked ? l.delete(id) : l.add(id); patch.collections_off = [...l]; patch.collections = []; }
+    if ($('#fs_on')) { const l = new Set(SET.fontsets_off || []); $('#fs_on').checked ? l.delete(id) : l.add(id); patch.fontsets_off = [...l]; }
     if ($('#l_on')) { let l = new Set((SET.logos || []).length ? SET.logos : ofType('logo').map(e => e.id)); $('#l_on').checked ? l.add(id) : l.delete(id); patch.logos = [...l]; }
-    if (JSON.stringify(patch.collections_off || null) !== JSON.stringify(SET.collections_off || null) || JSON.stringify(patch.logos || null) !== JSON.stringify(SET.logos || null)) await saveSettings(patch, `studio: use ${id}`);
+    if (JSON.stringify(patch.fontsets_off || null) !== JSON.stringify(SET.fontsets_off || null) || JSON.stringify(patch.collections_off || null) !== JSON.stringify(SET.collections_off || null) || JSON.stringify(patch.logos || null) !== JSON.stringify(SET.logos || null)) await saveSettings(patch, `studio: use ${id}`);
   }
   $('#applyjson').onclick = () => { try { const x = JSON.parse($('#json').value); if (!isNew && x.id !== it.id) throw new Error('لا يمكن تغيير المعرّف. استخدم «إنشاء نسخة» بدلاً من ذلك.'); ITEM[x.id] = x; if (isNew) { STARTERS[T] = x; itemPage(null, T); } else itemPage(x.id); toast('طُبّق الملف. راجع التعديلات ثم احفظ.'); } catch (e) { toast(e.message, 1); } };
   $('#save').onclick = async () => {

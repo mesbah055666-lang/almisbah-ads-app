@@ -514,17 +514,25 @@ async function settingsPage() {
     const cur = s.eleven_voice_id || ids[0];
     $('#voicelist').innerHTML = ids.length ? ids.map(id => { const v = by[id] || { id, name: id }; return `<label class="vrow"><input type="radio" name="dvoice" value="${esc(id)}" ${id === cur ? 'checked' : ''}><span class="grow"><b>${esc(v.name)}</b>${v.gender ? ` <span class="mut small">· ${esc({ female: 'نسائي', male: 'رجالي' }[v.gender] || v.gender)}${v.accent ? ' · ' + esc(v.accent) : ''}</span>` : ''}</span>${v.sample || v.preview ? `<span class="play">▶</span>` : ''}</label>`; }).join('') : 'أضف معرّف صوت واحداً على الأقل.';
     const src = v => v && v.sample ? `${API}${repoPath()}/contents/${v.sample}?ref=main` : v && v.preview;
+    // one sample at a time: a new tap stops the one playing, tapping the playing voice stops it, and a slow download that is no longer wanted never starts
+    const stopAll = () => { if (window._va) { window._va.pause(); window._va = null; } if (window._ma) { window._ma.pause(); window._ma = null; } $$('#voicelist .play').forEach(p => p.textContent = '▶'); $$('#voicelist .vrow').forEach(r => r.classList.remove('on')); };
+    window._vurl = window._vurl || {};
     $$('#voicelist .vrow').forEach(row => row.onclick = async e => {       // tapping a voice picks it AND plays it
+      if (e.target.tagName === 'INPUT') return;                             // the label's own echo click on its radio button
+      e.preventDefault();
       const id = $('input', row).value, v = by[id]; $('input', row).checked = true;
-      if (window._va) { window._va.pause(); window._va = null; }
-      $$('#voicelist .play').forEach(p => p.textContent = '▶');
+      const wasPlaying = window._vid === id && window._va && !window._va.paused;
+      const turn = window._vturn = (window._vturn || 0) + 1; stopAll(); window._vid = id;
+      if (wasPlaying) { window._vid = null; return; }
       const pl = $('.play', row); if (!v || !(v.sample || v.preview)) { if (!d) toast('العيّنات تُجهَّز الآن، يرجى المحاولة بعد دقيقة'); return; }
-      pl.textContent = '…';
+      pl.textContent = '…'; row.classList.add('on');
       try {
-        let url = v.preview;
-        if (v.sample) { const r = await fetch(src(v), { headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github.raw' } }); if (r.ok) url = URL.createObjectURL(await r.blob()); }
-        const a = window._va = new Audio(url); a.onended = () => pl.textContent = '▶'; await a.play(); pl.textContent = '■';
-      } catch (err) { pl.textContent = '▶'; toast('تعذّر تشغيل العيّنة', 1); }
+        let url = window._vurl[id] || v.preview;
+        if (!window._vurl[id] && v.sample) { const r = await fetch(src(v), { headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github.raw' } }); if (r.ok) url = window._vurl[id] = URL.createObjectURL(await r.blob()); }
+        if (turn !== window._vturn) return;                                 // another voice was tapped meanwhile
+        const a = window._va = new Audio(url); a.onended = () => { pl.textContent = '▶'; row.classList.remove('on'); };
+        await a.play(); if (turn !== window._vturn) { a.pause(); return; } pl.textContent = '■';
+      } catch (err) { if (turn === window._vturn) { pl.textContent = '▶'; toast('تعذّر تشغيل العيّنة', 1); } }
     });
   };
   getJSON('voices.json').then(d => { showVoices(d); if (!d || !(d.voices || []).some(v => v.sample)) dispatch('voices').catch(() => { }); }).catch(() => showVoices(null));
@@ -595,10 +603,12 @@ async function drawTracks(s) {
     '<div class="mut small">تحدد الدائرة «المقطع الثابت» عند اختياره أعلاه.</div>';
   let audio = null;
   $$('[data-play]', box).forEach(b => b.onclick = async () => {
-    if (audio) { audio.pause(); if (audio.dataset.n === b.dataset.play) { audio = null; b.textContent = '▶'; return; } }
-    $$('[data-play]', box).forEach(x => x.textContent = '▶');
-    const u = await trackURL(list.find(t => t.name === b.dataset.play)); if (!u) return toast('تعذّر تشغيله', 1);
-    audio = new Audio(u); audio.dataset.n = b.dataset.play; audio.play(); b.textContent = '■';
+    if (window._va) { window._va.pause(); window._va = null; }
+    const turn = window._vturn = (window._vturn || 0) + 1;
+    if (audio) { audio.pause(); if (audio.dataset.n === b.dataset.play) { audio = window._ma = null; b.textContent = '▶'; return; } audio = null; }
+    $$('[data-play]', box).forEach(x => x.textContent = '▶'); b.textContent = '…';
+    const u = await trackURL(list.find(t => t.name === b.dataset.play)); if (turn !== window._vturn) return; if (!u) { b.textContent = '▶'; return toast('تعذّر تشغيله', 1); }
+    audio = window._ma = new Audio(u); audio.dataset.n = b.dataset.play; audio.onended = () => b.textContent = '▶'; audio.play(); b.textContent = '■';
   });
   $$('[data-rmt]', box).forEach(b => b.onclick = async () => {
     if (!await ask(`هل تريد حذف ${b.dataset.rmt}؟`, 'احذف', true)) return;
