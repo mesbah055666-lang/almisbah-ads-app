@@ -88,7 +88,7 @@ main{overflow-x:hidden}
 .hero:after{background:radial-gradient(circle,color-mix(in srgb,var(--acc2) 45%,transparent),transparent 65%)}
 .vrow{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1.5px solid var(--line);border-radius:14px;margin-top:6px;font-size:14px;color:var(--tx)}
 .vrow:has(input:checked){border-color:var(--acc);background:var(--s2)}
-.vrow .play{border:0;background:var(--acc);color:#fff;border-radius:50%;width:36px;height:36px;font-size:14px;flex:none}
+.vrow{cursor:pointer}.vrow .play{background:var(--acc);color:#fff;border-radius:50%;width:36px;height:36px;font-size:14px;flex:none;display:flex;align-items:center;justify-content:center}
 input[type=range]{width:100%;accent-color:var(--acc)}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .chipc{display:flex;align-items:center;gap:6px;border:1.5px solid var(--line);border-radius:12px;padding:7px 10px;font-size:13px;color:var(--tx)}

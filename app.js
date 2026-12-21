@@ -491,10 +491,22 @@ async function settingsPage() {
   const showVoices = d => {
     const ids = $('#eleven_voice_ids').value.split(/[\s,]+/).filter(Boolean), by = {}; ((d && d.voices) || []).forEach(v => by[v.id] = v);
     const cur = s.eleven_voice_id || ids[0];
-    $('#voicelist').innerHTML = ids.length ? ids.map(id => { const v = by[id] || { id, name: id }; return `<label class="vrow"><input type="radio" name="dvoice" value="${esc(id)}" ${id === cur ? 'checked' : ''}><span class="grow"><b>${esc(v.name)}</b>${v.gender ? ` <span class="mut small">· ${esc({ female: 'نسائي', male: 'رجالي' }[v.gender] || v.gender)}${v.accent ? ' · ' + esc(v.accent) : ''}</span>` : ''}</span>${v.preview ? `<button type="button" class="play" data-src="${esc(v.preview)}">▶</button>` : ''}</label>`; }).join('') : 'أضف معرّف صوت واحداً على الأقل.';
-    $$('#voicelist .play').forEach(b => b.onclick = e => { e.preventDefault(); if (window._va) window._va.pause(); window._va = new Audio(b.dataset.src); window._va.play(); });
+    $('#voicelist').innerHTML = ids.length ? ids.map(id => { const v = by[id] || { id, name: id }; return `<label class="vrow"><input type="radio" name="dvoice" value="${esc(id)}" ${id === cur ? 'checked' : ''}><span class="grow"><b>${esc(v.name)}</b>${v.gender ? ` <span class="mut small">· ${esc({ female: 'نسائي', male: 'رجالي' }[v.gender] || v.gender)}${v.accent ? ' · ' + esc(v.accent) : ''}</span>` : ''}</span>${v.sample || v.preview ? `<span class="play">▶</span>` : ''}</label>`; }).join('') : 'أضف معرّف صوت واحداً على الأقل.';
+    const src = v => v && v.sample ? `${API}${repoPath()}/contents/${v.sample}?ref=main` : v && v.preview;
+    $$('#voicelist .vrow').forEach(row => row.onclick = async e => {       // tapping a voice picks it AND plays it
+      const id = $('input', row).value, v = by[id]; $('input', row).checked = true;
+      if (window._va) { window._va.pause(); window._va = null; }
+      $$('#voicelist .play').forEach(p => p.textContent = '▶');
+      const pl = $('.play', row); if (!v || !(v.sample || v.preview)) { if (!d) toast('العيّنات تُجهَّز الآن، يرجى المحاولة بعد دقيقة'); return; }
+      pl.textContent = '…';
+      try {
+        let url = v.preview;
+        if (v.sample) { const r = await fetch(src(v), { headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github.raw' } }); if (r.ok) url = URL.createObjectURL(await r.blob()); }
+        const a = window._va = new Audio(url); a.onended = () => pl.textContent = '▶'; await a.play(); pl.textContent = '■';
+      } catch (err) { pl.textContent = '▶'; toast('تعذّر تشغيل العيّنة', 1); }
+    });
   };
-  getJSON('voices.json').then(d => { showVoices(d); if (!d) dispatch('voices').catch(() => { }); }).catch(() => showVoices(null));
+  getJSON('voices.json').then(d => { showVoices(d); if (!d || !(d.voices || []).some(v => v.sample)) dispatch('voices').catch(() => { }); }).catch(() => showVoices(null));
   $('#voicesbtn').onclick = async () => { try { await dispatch('voices'); toast('جارٍ جلب أسماء الأصوات وعيّناتها، تظهر خلال دقيقة تقريباً'); setTimeout(() => getJSONfresh('voices.json').then(showVoices), 60000); } catch (e) { toast(e.message, 1); } };
   getJSON('catalog.json', { categories: [] }).then(c => { const cats = (c && c.categories) || [], on = new Set((s.tamara_categories || []).map(String));
     $('#tamcats').innerHTML = cats.length ? `<div class="chips">${cats.map(x => `<label class="chipc"><input type="checkbox" name="tamcat" value="${esc(x.id)}" ${on.has(String(x.id)) ? 'checked' : ''}>${esc(x.name)}</label>`).join('')}</div>` : 'لا توجد تصنيفات بعد.'; }).catch(() => { $('#tamcats').textContent = 'تعذّر تحميل التصنيفات.'; });
