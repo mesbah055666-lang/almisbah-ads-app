@@ -179,10 +179,8 @@ class _ShellState extends State<Shell> {
                 child: Container(
                   color: Colors.white, alignment: Alignment.center,
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Image.asset('assets/icon.png', width: 150, height: 150),
-                    const SizedBox(height: 14),
-                    const Text('المصباح إعلانات', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: kBlue), textDirection: TextDirection.rtl),
-                    const SizedBox(height: 22),
+                    Image.asset('assets/icon.png', width: 220, height: 220),
+                    const SizedBox(height: 28),
                     const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 3, color: kBlue)),
                   ]),
                 ),
