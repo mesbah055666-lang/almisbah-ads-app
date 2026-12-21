@@ -36,15 +36,22 @@ const DARK = { '--bg': '#0e0f1a', '--s1': '#171a2b', '--s2': '#23263d', '--line'
 const LIGHT = { '--bg': '#f2f3ff', '--s1': '#ffffff', '--s2': '#e8eaff', '--line': '#dcdffa', '--tx': '#14123a', '--mut': '#5f6190', '--okbg': '#e1f7ee', '--warnbg': '#fff1e6', '--badbg': '#ffe8ec' };
 const FONTS = ['Tajawal', 'IBM Plex Sans Arabic', 'Cairo', 'Almarai', 'Noto Kufi Arabic', 'Readex Pro', 'El Messiri'];
 const theme = () => { try { return JSON.parse(localStorage.getItem('misbah_theme') || '{}') || {}; } catch (e) { return {}; } };
+function customVars(hex) {
+  const n = parseInt((hex || '#3120ff').slice(1), 16), c = [n >> 16 & 255, n >> 8 & 255, n & 255];
+  const mix = (to, k) => '#' + c.map((v, i) => Math.round(v + (to[i] - v) * k).toString(16).padStart(2, '0')).join('');
+  return { '--acc': hex, '--acc2': mix([255, 255, 255], .55), '--acc-d': mix([0, 0, 0], .4) };
+}
 function applyTheme(t) {
-  const base = THEMES.find(x => x.name === t.name) || THEMES[0];
+  const base = t.name === 'مخصص' && t.custom ? { vars: customVars(t.custom) } : THEMES.find(x => x.name === t.name) || THEMES[0];
   const vars = { ...(t.dark ? DARK : LIGHT), ...base.vars };
   const r = document.documentElement.style; Object.entries(vars).forEach(([k, v]) => r.setProperty(k, v));
   const font = t.font || 'Tajawal'; r.setProperty('--font', `'${font}'`);
   const gf = document.getElementById('gf'); if (gf) gf.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(font).replace(/%20/g, '+')}:wght@400;500;700;800&display=swap`;
   const mc = document.querySelector('meta[name=theme-color]'); if (mc) mc.content = vars['--acc'];
   localStorage.setItem('misbah_theme', JSON.stringify({ ...t, vars }));
+  try { if (window.MisbahNative) window.MisbahNative.postMessage(JSON.stringify({ type: 'theme', color: vars['--acc'], nav: vars['--s1'], dark: !!t.dark })); } catch (e) { }
 }
+setTimeout(() => { const t = theme(); if (t && t.name) applyTheme(t); }, 300);     // tell the Android shell the saved colour at start
 
 // ------------------------------------------------------------------ Android app bridge (when running inside the APK)
 const NATIVE = () => !!(window.MisbahNative && window.MisbahNative.postMessage);
@@ -362,7 +369,9 @@ async function settingsPage() {
    <h2>مظهر التطبيق</h2>
    <div class="card">
     <b>اللون الرئيسي</b>
-    <div class="swatches" id="sw">${THEMES.map((t, i) => `<button data-i="${i}" title="${esc(t.name)}" style="background:linear-gradient(135deg,${t.vars['--acc']} 55%,${t.vars['--acc2']} 55%)" class="${(theme().name || THEMES[0].name) === t.name ? 'on' : ''}"></button>`).join('')}</div>
+    <div class="swatches" id="sw">${THEMES.map((t, i) => `<button data-i="${i}" title="${esc(t.name)}" style="background:linear-gradient(135deg,${t.vars['--acc']} 55%,${t.vars['--acc2']} 55%)" class="${(theme().name || THEMES[0].name) === t.name ? 'on' : ''}"></button>`).join('')}
+     <label class="custom ${theme().name === 'مخصص' ? 'on' : ''}" title="لون مخصص" style="background:${theme().name === 'مخصص' ? esc(theme().custom) : 'conic-gradient(red,orange,yellow,lime,cyan,blue,magenta,red)'}"><input type="color" id="th_custom" value="${esc(theme().custom || '#3120ff')}"></label></div>
+    <div class="mut small">اختر لوناً جاهزاً أو اضغط الدائرة الملوّنة الأخيرة لاختيار أي لون تريده.</div>
     <label class="f">الخط<select id="th_font">${FONTS.map(f => `<option ${(theme().font || 'Tajawal') === f ? 'selected' : ''}>${f}</option>`).join('')}</select></label>
     ${sw('th_dark', 'الوضع الداكن', !!theme().dark)}
     <div class="mut small">يُحفظ المظهر على هذا الجهاز فقط.</div>
@@ -462,7 +471,8 @@ async function settingsPage() {
   drawTimes(); drawDays();
   $('#addt').onclick = () => { const v = $('#newt').value; if (v && !times.includes(v)) times.push(v); drawTimes(); };
   $$('#days button').forEach(b => b.onclick = () => { const d = +b.dataset.d; days = days.includes(d) ? days.filter(x => x !== d) : [...days, d]; drawDays(); });
-  $$('#sw button').forEach(b => b.onclick = () => { $$('#sw button').forEach(x => x.classList.remove('on')); b.classList.add('on'); applyTheme({ ...theme(), name: THEMES[+b.dataset.i].name }); });
+  $$('#sw button').forEach(b => b.onclick = () => { $$('#sw button,#sw .custom').forEach(x => x.classList.remove('on')); b.classList.add('on'); applyTheme({ ...theme(), name: THEMES[+b.dataset.i].name }); });
+  $('#th_custom').oninput = e => { $$('#sw button').forEach(x => x.classList.remove('on')); const l = $('#sw .custom'); l.classList.add('on'); l.style.background = e.target.value; applyTheme({ ...theme(), name: 'مخصص', custom: e.target.value }); };
   $('#th_font').onchange = e => applyTheme({ ...theme(), font: e.target.value });
   $('#th_dark').onchange = e => applyTheme({ ...theme(), dark: e.target.checked });
   const showVoice = () => { const v = $('[data-seg=voice_provider] .on').dataset.val; $$('[data-show]').forEach(x => x.style.display = x.dataset.show === v ? '' : 'none'); };

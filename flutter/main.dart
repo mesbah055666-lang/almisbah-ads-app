@@ -135,18 +135,26 @@ class _ShellState extends State<Shell> {
           await f.writeAsBytes(base64Decode(m['data'] as String));
           if (!await Gal.hasAccess()) await Gal.requestAccess();
           await Gal.putVideo(f.path, album: 'المصباح إعلانات');
-          _toast('انحفظ الفيديو في المعرض ✓');
+          _toast('تم حفظ الفيديو في معرض الصور ✓');
           break;
         case 'copy':
           await Clipboard.setData(ClipboardData(text: m['text'] as String? ?? ''));
-          _toast('انتسخ');
+          _toast('تم النسخ');
+          break;
+        case 'theme':      // the colour picked in the app's appearance settings, for the status and navigation bars
+          Color hex(String? v, Color d) { final h = (v ?? '').replaceAll('#', ''); return h.length == 6 ? Color(int.parse('FF$h', radix: 16)) : d; }
+          final dark = m['dark'] == true;
+          SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
+            statusBarColor: hex(m['color'] as String?, kBlue), statusBarIconBrightness: Brightness.light,
+            systemNavigationBarColor: hex(m['nav'] as String?, Colors.white), systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+          ));
           break;
         case 'open':
           launchUrl(Uri.parse(m['url'] as String), mode: LaunchMode.externalApplication);
           break;
       }
     } catch (e) {
-      _toast('صار خطأ: $e');
+      _toast('حدث خطأ: $e');
     }
   }
 
@@ -184,7 +192,7 @@ class _ShellState extends State<Shell> {
               Container(
                 color: kBg, alignment: Alignment.center, padding: const EdgeInsets.all(32),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  const Text('ما فيه اتصال بالإنترنت', style: TextStyle(fontSize: 18, color: Color(0xFF14123A)), textDirection: TextDirection.rtl),
+                  const Text('لا يوجد اتصال بالإنترنت', style: TextStyle(fontSize: 18, color: Color(0xFF14123A)), textDirection: TextDirection.rtl),
                   const SizedBox(height: 16),
                   FilledButton(onPressed: () => _c.reload(), child: const Text('جرّب مرة ثانية')),
                 ]),
