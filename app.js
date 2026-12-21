@@ -696,10 +696,20 @@ async function finishConnect() {   // back from Salla / Snapchat with a one-time
   catch (e) { toast(e.message, 1); }
 }
 async function route() {
+  const q0 = new URLSearchParams(location.search);
+  if (!cfg.token && q0.get('code')) {   // the sign-in finished in the phone's browser instead of the app: hand the code to the app
+    const st = q0.get('state') === 'snap' ? 'snap' : 'salla', link = `misbah://app/connect/${st}/${encodeURIComponent(q0.get('code'))}`;
+    return paint(hero('المصباح إعلانات', '') + `<div class="card"><b>بقيت خطوة واحدة</b><div class="mut">وافقت على الربط في المتصفح. اضغط الزر لإكمال الربط داخل التطبيق.</div><a class="btn" href="${esc(link)}">إكمال الربط في التطبيق</a></div>`, 'setup');
+  }
   if (!cfg.token) return setupPage();
   sendCfg();
   if (location.search.includes('code=')) await finishConnect();
-  const [page, id] = (location.hash || '#home').slice(1).split('/');
+  const [page, id, extra] = (location.hash || '#home').slice(1).split('/');
+  if (page === 'connect' && id && extra) {   // code handed over from the browser
+    history.replaceState(null, '', REDIRECT() + '#settings');
+    try { await dispatch('oauth', id, JSON.stringify({ code: decodeURIComponent(extra), redirect: REDIRECT() })); toast('جارٍ إكمال الربط، وسيصلك إشعار خلال دقيقتين'); } catch (e) { toast(e.message, 1); }
+    return settingsPage();
+  }
   try {
     if (page === 'ad' && id) return await adPage(id);
     return await ({ home: homePage, ads: adsPage, products: productsPage, settings: settingsPage, setup: setupPage }[page] || homePage)();

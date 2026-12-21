@@ -70,8 +70,10 @@ class _ShellState extends State<Shell> {
         onWebResourceError: (e) { if (e.isForMainFrame ?? true) setState(() { _offline = true; }); },
         onNavigationRequest: (req) {
           final u = Uri.parse(req.url);
-          // Salla / Snapchat sign-in stays inside, so 'connect' comes back to the app
-          final inApp = u.host == Uri.parse(kAppUrl).host || u.host == 'accounts.salla.sa' || u.host.endsWith('snapchat.com') || u.scheme == 'blob' || u.scheme == 'data' || u.scheme == 'about';
+          if (!req.isMainFrame) return NavigationDecision.navigate;   // pieces inside a page (sign-in checks, captchas)
+          bool on(String d) => u.host == d || u.host.endsWith('.$d');
+          // the whole Salla / Snapchat sign-in stays inside, so 'connect' comes back to the app
+          final inApp = u.host == Uri.parse(kAppUrl).host || on('salla.sa') || on('salla.dev') || on('salla.network') || on('salla.partners') || on('snapchat.com') || on('snap.com') || u.scheme == 'blob' || u.scheme == 'data' || u.scheme == 'about';
           if (inApp) return NavigationDecision.navigate;
           launchUrl(u, mode: LaunchMode.externalApplication);   // product pages, GitHub… open outside
           return NavigationDecision.prevent;
