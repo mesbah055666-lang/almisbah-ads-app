@@ -19,7 +19,7 @@ async function libAds() {     // full ad templates from the creative library (li
 }
 const STATUS = { new: ['جديد', ''], making: ['قيد التجهيز', 'warn'], ready: ['بانتظار موافقتك', 'warn'], approved: ['تمت الموافقة', 'ok'],
   publishing: ['جارٍ النشر', 'warn'], published: ['منشور', 'ok'], failed: ['تعذّر', 'bad'], skipped: ['فات موعده', 'bad'] };
-const ACTION_AR = { diag: 'فحص الخدمات', lib_index: 'تحديث فهرس المكتبة', remix: 'تغيير الموسيقى', push_setup: 'تجهيز الإشعارات', push_test: 'إشعار تجريبي', oauth: 'إكمال الربط', sync: 'تحديث المنتجات من سلة', add_url: 'إعلان من رابط', make: 'إنشاء الإعلان', redo: 'إعادة إنشاء الإعلان', make_product: 'إنشاء إعلان لمنتج',
+const ACTION_AR = { add_text: 'إعلان من نص', diag: 'فحص الخدمات', lib_index: 'تحديث فهرس المكتبة', remix: 'تغيير الموسيقى', push_setup: 'تجهيز الإشعارات', push_test: 'إشعار تجريبي', oauth: 'إكمال الربط', sync: 'تحديث المنتجات من سلة', add_url: 'إعلان من رابط', make: 'إنشاء الإعلان', redo: 'إعادة إنشاء الإعلان', make_product: 'إنشاء إعلان لمنتج',
   prepare: 'تجهيز إعلان الموعد', publish: 'النشر على سناب', remind: 'تذكير', expire: 'موعد فائت', tick: 'فحص المواعيد', check: 'فحص المواعيد' };
 
 // ------------------------------------------------------------------ appearance (saved on this device)
@@ -342,12 +342,19 @@ async function productsPage() {
   const tree = (p, depth) => kids(p).map(x => `<label class="cat" style="padding-right:${4 + depth * 22}px"><input type="checkbox" value="${esc(x.id)}" ${chosen.has(x.id) ? 'checked' : ''}><span class="grow">${esc(x.name)}</span>${chosen.has(x.id) ? `<span class="chip">${num(count(x.id))}</span>` : ''}</label>` + tree(x.id, depth + 1)).join('');
   paint(hero('المنتجات', c.synced ? 'آخر تحديث من سلة ' + new Date(c.synced).toLocaleString('ar-SA', { dateStyle: 'short', timeStyle: 'short' }) : 'لم تُحدَّث من سلة بعد') + `<div id="jobs"></div>
    <div class="card"><b>إعلان من رابط منتج</b><input type="url" id="url" placeholder="https://bluem.co/ar/…" dir="ltr"><button class="btn" id="addurl">إنشاء إعلان له</button><div class="mut small">يُجهَّز ويوضع في مقدمة القائمة للموعد القادم.</div></div>
+   <div class="card"><b>إعلان من نص</b><div class="mut small">اكتب رسالتك (عرض، إعلان، مناسبة، خبر للعملاء)، ويحوّلها المحرك إلى إعلان فيديو بالتعليق الصوتي والتصميم. لا يلزم وجود منتج.</div>
+    <textarea id="adtext" rows="4" placeholder="مثال: عروض نهاية السنة&#10;خصم ٢٥٪ على جميع الجوالات&#10;توصيل مجاني داخل ضباء"></textarea>
+    <input type="url" id="adimg" placeholder="رابط صورة (اختياري) — بدونها يُستخدم شعار المتجر" dir="ltr">
+    <button class="btn" id="addtext">إنشاء إعلان من النص</button></div>
    <div class="card"><div class="row"><b class="grow">التصنيفات المشمولة بالإعلانات</b><button class="btn sec" id="sync" style="width:auto">تحديث من سلة</button></div>
     ${c.categories.length ? `<div>${tree(null, 0)}</div><button class="btn" id="savecats">حفظ الاختيار</button>` : '<div class="mut">اضغط «تحديث من سلة» لجلب تصنيفاتك. يتطلب ذلك إتمام ربط سلة (راجع دليل الإعداد).</div>'}</div>
    ${prods.length ? `<h2>منتجات التصنيفات المختارة (${num(prods.length)})</h2><div class="card list">${prods.sort((a, b) => (a.last_ad || '').localeCompare(b.last_ad || '')).slice(0, 60).map(p => `
      <div class="item"><div class="grow"><div class="ttl">${esc(p.name)}</div><div class="mut small">${p.price ? num(p.price) + ' ر.س' : ''} · ${p.last_ad ? 'آخر إعلان ' + esc(p.last_ad.slice(0, 10)) : 'لم يُعلن عنه'}${p.status !== 'sale' || p.quantity === 0 ? ' · <span style="color:var(--bad)">غير متوفر</span>' : ''}</div></div>
      <button class="btn sec" style="width:auto;padding:10px 12px" data-mk="${esc(p.id)}">إعلان</button></div>`).join('')}</div>` : ''}`, 'products');
   watchJobs();
+  $('#addtext').onclick = async () => { const t = $('#adtext').value.trim(), im = $('#adimg').value.trim(); if (t.length < 3) return toast('يرجى كتابة نص الإعلان', 1); if (im && !/^https?:\/\//.test(im)) return toast('رابط الصورة غير صحيح', 1);
+    const arg = JSON.stringify({ text: t, image: im }); if (arg.length > 60000) return toast('النص طويل جداً', 1);
+    await dispatch('add_text', '', arg); $('#adtext').value = ''; $('#adimg').value = ''; toast('بدأ تجهيز الإعلان، وسيصلك إشعار عند الانتهاء'); };
   $('#addurl').onclick = async () => { const u = $('#url').value.trim(); if (!/^https?:\/\//.test(u)) return toast('يرجى لصق رابط المنتج كاملاً', 1); await dispatch('add_url', '', u); $('#url').value = ''; toast('بدأ تجهيز الإعلان، وسيصلك إشعار عند الانتهاء'); };
   $('#sync').onclick = async () => { await dispatch('sync'); toast('جارٍ التحديث من سلة، ويستغرق قرابة دقيقة'); };
   if ($('#savecats')) $('#savecats').onclick = async () => {
