@@ -188,7 +188,7 @@ async function sample() {
     const c = JSON.parse(await raw('data/catalog.json') || '{}'); const ps = Object.values(c.products || {}).filter(p => (p.images || []).length);
     if (ps.length) { const p = ps[Math.floor(Math.random() * Math.min(ps.length, 30))]; img = p.images; name = p.name; price = p.price || price; }
   } catch (e) { }
-  if (!img) img = ['data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"><rect x="90" y="40" width="420" height="720" rx="60" fill="#1b1b2f"/><rect x="115" y="80" width="370" height="640" rx="36" fill="#4fe3ff"/><circle cx="300" cy="400" r="120" fill="#3120ff"/></svg>')];
+  if (!img) img = ['data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"><rect x="90" y="40" width="420" height="720" rx="60" fill="#3a3a3a"/><rect x="115" y="80" width="370" height="640" rx="36" fill="#d6d6d6"/><circle cx="300" cy="400" r="120" fill="#9a9a9a"/></svg>')];
   SAMPLE = { img, name: name.slice(0, 40), price }; return SAMPLE;
 }
 const T0 = { hook: [0, 2.6], hero: [2.6, 3.4], specs: [6, 3], price: [9, 3.2], cta: [12.2, 3.4] };
