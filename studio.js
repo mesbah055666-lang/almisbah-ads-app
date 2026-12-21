@@ -30,6 +30,26 @@ const TYPE_AR = { collection: 'مجموعة ألوان', logo: 'شعار', ad: '
 const PREFIX = { collection: 'col-', logo: 'logo-', ad: 'ad-', scene: 'sc-', text_fx: 'tx-', product_fx: 'pr-', transition: 'tr-', background: 'bg-', frame: 'fr-', overlay: 'ov-', sound: 'snd-', font: 'font-', icon: 'ic-', graphic: 'gr-' };
 const TYPES = Object.keys(TYPE_AR);
 const PAGE = 25;
+// reads colours from a Color Hunt / Coolors link or any list of codes, and gives each element a colour that reads well
+function paletteFrom(txt) {
+  txt = String(txt || ''); const out = [];
+  const url = txt.match(/(?:colorhunt\.co\/palette|coolors\.co(?:\/palette)?)\/([0-9a-f-]+)/i);
+  if (url) { const h = url[1].replace(/-/g, ''); for (let i = 0; i + 6 <= h.length; i += 6) out.push('#' + h.slice(i, i + 6)); }
+  else (txt.match(/rgba?\([^)]*\)|#?\b[0-9a-f]{6}\b|#[0-9a-f]{3}\b/gi) || []).forEach(t => { const v = normHex(t); if (v) out.push(v); });
+  const cs = [...new Set(out.map(c => c.toLowerCase()))]; if (cs.length < 2) return null;
+  const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255);
+  const lum = c => { const [r, g, b] = rgb(c).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+  const sat = c => { const v = rgb(c), mx = Math.max(...v), mn = Math.min(...v); return mx === 0 ? 0 : (mx - mn) / mx; };
+  const con = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  const byL = [...cs].sort((a, b) => lum(a) - lum(b)), dark = byL[0], light = byL[byL.length - 1];
+  const darkBg = cs.reduce((n, c) => n + (lum(c) < .25), 0) >= cs.length / 2 || lum(dark) < .05;
+  const bg = darkBg ? dark : light, bg2 = cs.length > 2 ? (darkBg ? byL[1] : byL[byL.length - 2]) : bg;
+  const rest = cs.filter(c => c !== bg && c !== bg2).sort((a, b) => sat(b) - sat(a));
+  const acc = rest[0] || (darkBg ? light : dark), acc2 = rest[1] || acc;
+  const ink = darkBg ? (con(light, bg) >= 4.5 ? light : '#ffffff') : (con(dark, bg) >= 4.5 ? dark : '#111111');
+  const head = [acc, acc2, ink].find(c => con(c, bg) >= 3) || ink;
+  return { acc, acc2, bg, bg2, ink, head, card: darkBg ? (lum(light) > .7 ? light : '#ffffff') : '#ffffff', card_ink: lum(dark) < .1 ? dark : '#111111', tx1: acc, tx2: acc2 };
+}
 // accepts #abc, abc, #aabbcc, aabbcc, rgb(1,2,3) and returns #aabbcc, or '' when it is not a colour
 const normHex = t => { t = String(t || '').trim(); let m = t.match(/^rgba?\(\s*(\d+)\D+(\d+)\D+(\d+)/i); if (m) return '#' + m.slice(1, 4).map(x => Math.min(255, +x).toString(16).padStart(2, '0')).join('');
   t = t.replace(/^#/, ''); if (/^[0-9a-f]{3}$/i.test(t)) t = t.split('').map(c => c + c).join(''); if (/^[0-9a-f]{8}$/i.test(t)) t = t.slice(0, 6); return /^[0-9a-f]{6}$/i.test(t) ? '#' + t.toLowerCase() : ''; };
@@ -432,6 +452,8 @@ async function itemPage(id, newType) {
     </div></div>` : ''}
   ${T === 'collection' ? `<div class="card"><h3>ألوان المجموعة</h3><div class="hint">حدّد ألوان كل عنصر في الإعلان. يطبّقها المحرك على القالب كما هو، ويختار مجموعة مختلفة لكل فيديو. أي لون تتركه «تلقائي» يختاره المحرك بنفسه، ويصحّح أي لون لا يُقرأ بوضوح على خلفيته.</div>
     <div class="stack">
+    <div class="f">لصق سريع لمجموعة ألوان<span class="m">الصق رابط لوحة من Color Hunt أو Coolors، أو عدة أكواد ألوان مرة واحدة (مثل: ‎#222831 #393E46 #00ADB5 #EEEEEE). يوزّعها النظام على العناصر تلقائياً، ويمكنك تعديل أي لون بعدها.</span>
+      <div style="display:flex;gap:8px"><input type="text" id="c_paste" dir="ltr" placeholder="https://colorhunt.co/palette/222831393e4600adb5eeeeee" style="flex:1;min-width:0;font-family:monospace"><button type="button" class="btn sec" id="c_pastego" style="flex:none;white-space:nowrap">توزيع الألوان</button></div></div>
     <div class="fg">${COLF.map(([k, label, opt]) => { const v = k === 'tx1' ? ((it.colors || {}).tx || [])[0] : k === 'tx2' ? ((it.colors || {}).tx || [])[1] : (it.colors || {})[k]; return `<div class="f">${label}<div style="display:flex;gap:8px;align-items:center"><input type="color" data-col="${k}" value="${esc(v || (k === 'acc' ? '#3120ff' : k === 'acc2' ? '#4fe3ff' : '#ffffff'))}" style="width:64px;height:42px;border:1px solid var(--line);border-radius:9px;flex:none" ${opt && !v ? 'disabled' : ''}><input type="text" data-hex="${k}" value="${esc(v || (k === 'acc' ? '#3120ff' : k === 'acc2' ? '#4fe3ff' : '#ffffff'))}" dir="ltr" maxlength="9" placeholder="#RRGGBB" style="width:110px;font-family:monospace" ${opt && !v ? 'disabled' : ''}>${opt ? `<label class="m" style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-auto="${k}" ${!v ? 'checked' : ''}>تلقائي</label>` : ''}</div></div>`; }).join('')}</div>
     <label class="f">الخلفية<select id="c_bgmode">${[['both', 'ألوان المجموعة والخلفيات المختارة معاً'], ['palette', 'ألوان المجموعة فقط'], ['library', 'الخلفيات المختارة من المكتبة فقط']].map(([v, n]) => `<option value="${v}" ${(it.bg_mode || 'both') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     <div class="fg"><label class="f">خط العناوين<select id="c_fh">${opts('font', (it.fonts || {}).head)}</select></label><label class="f">خط النصوص<select id="c_fb">${opts('font', (it.fonts || {}).body)}</select></label></div>
@@ -510,6 +532,11 @@ async function itemPage(id, newType) {
   if ($('#svgf')) $('#svgf').onchange = async e => { const f = e.target.files[0]; if (f) { $('#svg').value = (await f.text()).replace(/<\?xml[^>]*>/, '').trim(); $('#svg').oninput(); } };
   if ($('#fontf')) $('#fontf').onchange = async e => { for (const f of e.target.files) { const path = `library/assets/fonts/${slug(f.name.replace(/\.[^.]+$/, ''))}.${f.name.split('.').pop().toLowerCase()}`; pending[path] = await fileB64(f); it.faces = (it.faces || []).concat([{ src: path, weight: +$('#fw').value || 700 }]); } toast(`جُهّز ${num(e.target.files.length)} ملف، وسيُرفع عند الحفظ.`); };
   if ($('#sndf')) $('#sndf').onchange = async e => { const f = e.target.files[0]; if (!f) return; const path = `library/assets/sounds/${slug(f.name.replace(/\.[^.]+$/, ''))}.${f.name.split('.').pop().toLowerCase()}`; pending[path] = await fileB64(f); it.kind = 'file'; it.file = path; toast('جُهّز الملف الصوتي، وسيُرفع عند الحفظ.'); };
+  if ($('#c_pastego')) $('#c_pastego').onclick = () => {
+    const P = paletteFrom($('#c_paste').value); if (!P) return toast('لم أجد ألواناً كافية. الصق رابط اللوحة أو لونين على الأقل.', 1);
+    Object.entries(P).forEach(([k, v]) => { const pk = $(`[data-col="${k}"]`), h = $(`[data-hex="${k}"]`), a = $(`[data-auto="${k}"]`); if (!pk) return;
+      if (a) a.checked = false; pk.disabled = false; pk.value = v; if (h) { h.disabled = false; h.value = v; h.style.borderColor = ''; } });
+    toast('وُزّعت الألوان على العناصر وحُدّثت المعاينة. احفظ إذا أعجبتك.'); if ($('#rf')) $('#rf').click(); };
   $$('[data-auto]').forEach(c => c.onchange = () => { $(`[data-col="${c.dataset.auto}"]`).disabled = c.checked; $(`[data-hex="${c.dataset.auto}"]`).disabled = c.checked; });
   $$('[data-hex]').forEach(h => { const pk = $(`[data-col="${h.dataset.hex}"]`);
     h.oninput = () => { const v = normHex(h.value); h.style.borderColor = v || !h.value ? '' : 'var(--bad,#d33)'; if (v) { pk.value = v; pk.dispatchEvent(new Event('change')); } };
