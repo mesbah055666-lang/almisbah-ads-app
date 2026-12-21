@@ -415,7 +415,7 @@ async function settingsPage() {
     <div class="mut small">مزج: يبدأ من قالب ويستبدل مشاهد وحركات من قوالب أخرى · حر: يُختار كل جزء على حدة · قالب كامل: كما صُمّم · الأصلية: القوالب الستة الأولى فقط</div>
     <label class="f">نسبة المزج<select id="mix_rate">${[['0.25', 'خفيف'], ['0.45', 'متوسط'], ['0.7', 'عالي']].map(([v, t]) => `<option value="${v}" ${String(s.mix_rate || 0.45) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     <label class="f">مجال المتجر<select id="industry">${[['auto', 'تلقائي حسب المنتج'], ['electronics', 'إلكترونيات'], ['sale', 'تخفيضات'], ['food', 'أغذية'], ['restaurant', 'مطاعم'], ['realestate', 'عقارات'], ['brand', 'العلامات التجارية والفخامة'], ['cinematic', 'سينمائي'], ['modern', 'عصري']].map(([v, t]) => `<option value="${v}" ${(s.industry || 'auto') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-    <b>الألوان</b>${seg('palette_mode', s.palette_mode || 'mix', [['template', 'ألوان القالب'], ['mix', 'متنوعة'], ['store', 'ألوان المتجر']])}
+    <b>الألوان</b>${seg('palette_mode', s.palette_mode || 'collection', [['collection', 'مجموعات الألوان'], ['mix', 'مزيج'], ['template', 'ألوان القالب'], ['store', 'ألوان المتجر']])}
     <label class="f">ظهور القوالب الأصلية<select id="legacy_share">${[['0', 'أبداً'], ['0.1', 'أحياناً'], ['0.3', 'كثيراً']].map(([v, t]) => `<option value="${v}" ${String(s.legacy_share ?? 0.1) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     ${sw('ai_compose', 'Claude يختار التركيبة حسب المنتج (عند توفر المفتاح)', s.ai_compose !== false)}
    </div>
@@ -506,7 +506,7 @@ async function settingsPage() {
     const b = $('#save'); b.disabled = true;
     try {
       await updJSON('settings.json', x => {
-        $$('[data-seg]').forEach(g => { x[g.dataset.seg] = $('.on', g).dataset.val; });
+        $$('[data-seg]').forEach(g => { const on = $('.on', g); if (on) x[g.dataset.seg] = on.dataset.val; });   // nothing picked = keep the saved value
         x.music_mode = $('#music_mode').value;
         ['eleven_voice_ids', 'lahajati_voice_ids'].forEach(k => { x[k] = $('#' + k).value.split(/[\s,]+/).filter(Boolean); });
         x.eleven_voice_id = x.eleven_voice_ids[0] || ''; x.lahajati_voice_id = x.lahajati_voice_ids[0] || '';
