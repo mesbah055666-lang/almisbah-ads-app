@@ -149,3 +149,17 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .extraActions .linkBtn,#compare{font-size:14px;padding:4px}
 #thumbs button.active{box-shadow:inset 0 0 0 2px var(--acc)}
 #featureText{resize:vertical;line-height:1.65}
+
+/* Only the transparent image is exported. The stage is a separate CSS layer. */
+.studioPreview{isolation:isolate;overflow:hidden;border-radius:20px;background:var(--key);box-shadow:inset 0 0 0 1px #0001}
+.studioPreview[data-bg=green],[data-backdrop=green]{--key:#20d275}
+.studioPreview[data-bg=blue],[data-backdrop=blue]{--key:#225bfa}
+.studioPreview[data-bg=grid],[data-backdrop=grid]{--key:repeating-conic-gradient(#f9fafc 0 25%,#d9deeb 0 50%) 0 0/22px 22px}
+.studioPreview:not([data-bg=grid])::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 36%,#ffffff24,transparent 70%),linear-gradient(175deg,transparent 60%,#021e491a);z-index:-1}
+.studioPreview::after{content:"";position:absolute;inset:13px;pointer-events:none;--mark:linear-gradient(#ffffff96,#ffffff96);background:var(--mark) top left,var(--mark) top right,var(--mark) bottom left,var(--mark) bottom right,var(--mark) top left,var(--mark) top right,var(--mark) bottom left,var(--mark) bottom right;background-repeat:no-repeat;background-size:17px 2px,17px 2px,17px 2px,17px 2px,2px 17px,2px 17px,2px 17px,2px 17px}
+.studioPreview img{inset:6%;width:88%;height:88%;filter:drop-shadow(0 10px 10px #08233b29)}
+.studioPreview[data-bg=grid] img{filter:none}
+#imageState{padding:8px 14px;border-radius:15px;background:#0a213faa;color:white;font-weight:700}
+.backdrops{display:flex;align-items:center;gap:12px;padding:0 4px}
+.backdrops button{width:31px;height:31px;border-radius:50%;background:var(--key);border:3px solid var(--s1);outline:1px solid var(--line);cursor:pointer}
+.backdrops button[aria-pressed=true]{outline:2px solid var(--acc)}

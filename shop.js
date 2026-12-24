@@ -126,7 +126,7 @@ function featureEditor(initial, initialText) {
   });
 }
 
-let segmentWorker;
+let segmentWorker, releaseWorker;
 function segment(canvas) {
   const small=document.createElement('canvas');
   small.width=small.height=320;
@@ -134,6 +134,7 @@ function segment(canvas) {
   ctx.drawImage(canvas,0,0,320,320);
   const pixels=ctx.getImageData(0,0,320,320);
   return new Promise((resolve,reject)=>{
+    clearTimeout(releaseWorker);
     segmentWorker ||= new Worker('cut/worker.js');
     function fail() {
       clearTimeout(timer);
@@ -152,6 +153,7 @@ function segment(canvas) {
       large.width=canvas.width;large.height=canvas.height;
       const result=large.getContext('2d');
       result.drawImage(small,0,0,large.width,large.height);
+      releaseWorker=setTimeout(()=>{segmentWorker?.terminate();segmentWorker=null;},60000);
       resolve(result.getImageData(0,0,large.width,large.height).data);
     };
     segmentWorker.postMessage(pixels.data);
@@ -205,7 +207,10 @@ async function removeBackdrop(canvas, smart) {
   const protect=plain && lost>contrast*.04;
   for(let i=0;i<count;i++){
     const j=i*4+3;
-    const a=!mask || protect ? alpha[i] : plain ? Math.max(alpha[i],mask[j]) : mask[j];
+    // Keep a studio background transparent even if the low-resolution mask bleeds past its edge.
+    // Never punch holes in highlights enclosed by the frame of a screen.
+    // Only pixels connected to the external backdrop may become transparent.
+    const a=plain ? (protect || !mask || alpha[i]===255 ? alpha[i] : Math.min(alpha[i],mask[j])) : mask[j];
     d[j]=Math.min(d[j],a);
     if(d[j]>80){
       const x=i%w,y=(i/w)|0;
@@ -277,31 +282,54 @@ function transparentBackground(canvas) {
 // Serialise requests to the single inference worker even if the user moves
 // between products while a previous mask is still computing.
 let inference=Promise.resolve();
-function aiBackdrop(canvas) {
-  const next=inference.then(()=>removeBackdrop(canvas,true));
+function aiBackdrop(canvas,active) {
+  const next=inference.then(()=>active()?removeBackdrop(canvas,true):null);
   inference=next.catch(()=>{});
   return next;
 }
-async function preparePhoto(item, mode) {
-  if(!item.original) {
-    const canvas=await sourceCanvas(item.src);
+
+// Bounded local reuse for immutable Salla CDN assets. No uploads, product IDs
+// or authentication headers go into this cache.
+async function maskCache(src, output) {
+  if (!/^https:\/\/(cdn\.salla\.sa|cdn\.files\.salla\.network)\//.test(src)) return;
+  try {
+    const cache=await caches.open('misbah-mask-1');
+    if (!output) {
+      const response=await cache.match(src);
+      return response?.text();
+    }
+    await cache.put(src,new Response(output));
+    const keys=await cache.keys();
+    for (const key of keys.slice(0,Math.max(0,keys.length-40))) await cache.delete(key);
+  } catch { /* private browsing or storage quota */ }
+}
+
+async function preparePhoto(item, mode, active, progress) {
+  if (mode==='smart' && !item.smart && !item.transparent)
+    item.smart=await maskCache(item.src);
+  if (item[mode] || item.transparent && item.original || !active()) return mode;
+  const canvas=await sourceCanvas(item.original || item.src);
+  if(!active()) return mode;
+  if (!item.original) {
     item.transparent=transparentBackground(canvas);
     item.original=canvas.toDataURL('image/webp',.97);
-    if(mode==='original' || item.transparent) return;
-    await isolate(item,canvas,mode);
-  } else if(mode!=='original' && !item.transparent && !item[mode]) {
-    await isolate(item,await sourceCanvas(item.original),mode);
   }
-}
-async function isolate(item,canvas,mode) {
+  if(mode==='original' || item.transparent) return mode;
   if(mode==='smart') {
-    item.smart=(await aiBackdrop(canvas)).toDataURL('image/webp',.97);
-    return;
+    progress('جارٍ القص الذكي…');
+    try {
+      const result=await aiBackdrop(canvas,active);
+      if(!result || !active()) return mode;
+      item.smart=result.toDataURL('image/webp',.97);
+      maskCache(item.src,item.smart);
+      return mode;
+    } catch {
+      if (!active()) return mode;
+      progress('جارٍ تجربة القص السريع…');
+    }
   }
-  try { item.auto=(await removeBackdrop(canvas,false)).toDataURL('image/webp',.97); }
-  catch {
-    item.auto=item.smart ||= (await aiBackdrop(canvas)).toDataURL('image/webp',.97);
-  }
+  item.auto=(await removeBackdrop(canvas,false)).toDataURL('image/webp',.97);
+  return 'auto';
 }
 
 function parseFeatures(text) {

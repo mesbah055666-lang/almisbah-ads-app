@@ -941,7 +941,13 @@ async function productDetails(p, list, saved, custom) {
    <div id="jobs"></div>
    <section class="card">
     <div class="row"><b class="grow" id="previewLabel">معاينة الصورة</b><button class="linkBtn" id="compare">مقارنة بالأصل</button></div>
-    <div class="stage"><span id="imageState" role="status"></span><img hidden id="preview" referrerpolicy="no-referrer" alt="معاينة صورة الإعلان"></div>
+    <div class="stage studioPreview" data-bg="green"><span id="imageState" role="status"></span><img hidden id="preview" referrerpolicy="no-referrer" alt="معاينة صورة الإعلان"></div>
+    <div class="backdrops" role="group" aria-label="خلفية المعاينة">
+      <span class="mut grow">خلفية المعاينة فقط</span>
+      <button data-backdrop="green" aria-label="كروما خضراء"></button>
+      <button data-backdrop="blue" aria-label="كروما زرقاء"></button>
+      <button data-backdrop="grid" aria-label="شفافية"></button>
+    </div>
     <div class="rail" id="thumbs"></div>
     <div id="cropHint" class="mut" aria-live="polite"></div>
     <div class="row extraActions"><button id="retryPhoto" class="linkBtn" hidden>إعادة المحاولة</button>
@@ -981,6 +987,15 @@ async function productDetails(p, list, saved, custom) {
   }
   action('#saveFeatures',saveFeatures);
   const imageState=$('#imageState'), hint=$('#cropHint');
+  function background(value) {
+    preview.parentElement.dataset.bg=value;
+    $$('[data-backdrop]').forEach(b=>b.setAttribute('aria-pressed', String(b.dataset.backdrop===value)));
+  }
+  background(localStorage.getItem('preview-bg') || 'green');
+  $$('[data-backdrop]').forEach(b=>b.onclick=()=>{
+    background(b.dataset.backdrop);
+    localStorage.setItem('preview-bg',b.dataset.backdrop);
+  });
   let sequence=0, shown=null, mode='auto';
   $('#refreshOne').onclick=()=>refreshStore('product-'+p.id);
   watchJobs();
@@ -1010,17 +1025,17 @@ async function productDetails(p, list, saved, custom) {
     if ($('#single').disabled) $('#single').textContent='✓ في قائمة الإعلانات';
     $('#compare').hidden=!current || current.transparent || !shown;
     $('#compare').textContent=mode==='original'?'عرض نتيجة القص':'مقارنة بالأصل';
-    $('#smart').hidden=!current || current.transparent || working || !current.original;
-    $('#smart').textContent=mode==='smart'?'القص التلقائي':'تجربة قص ذكي';
+    $('#smart').hidden=!current || current.transparent || working || !shown;
+    $('#smart').textContent=mode==='smart'?'تجربة قص سريع':'قص ذكي ✦';
     $('#previewLabel').textContent=!current?'لا توجد صورة':working?'تجهيز المعاينة…':!shown?'الأصل فقط':current.transparent?'شفافة من سلة' :
-      mode==='original'?'الصورة الأصلية':mode==='saved'?'الصورة المعتمدة':mode==='smart'?'نتيجة القص الذكي':'نتيجة القص';
+      mode==='original'?'الصورة الأصلية':mode==='saved'?'الصورة المعتمدة':mode==='smart'?'نتيجة القص الذكي':'نتيجة القص السريع';
     if(current?.transparent && !/^https:/.test(current.src)) $('#previewLabel').textContent='صورة شفافة';
   }
 
   async function selectPhoto(x, requested) {
     const seq=++sequence;
     current=x;
-    mode=requested || (x?.saved?'saved':'auto');
+    mode=requested || (x?.saved?'saved':'smart');
     shown=null;
     working=!!x;
     preview.hidden=true;
@@ -1031,7 +1046,17 @@ async function productDetails(p, list, saved, custom) {
     draw();
     if (!x) return;
     try {
-      if(mode!=='saved') await preparePhoto(x,mode);
+      if(mode!=='saved') {
+        const active=()=>seq===sequence && preview.isConnected;
+        const result=await preparePhoto(x,mode,active,msg=>{
+          if(!active()) return;
+          imageState.textContent=msg;
+          if(!localStorage.getItem('misbah-ai-used')) hint.textContent='أول استخدام يحمّل نموذج القص على جهازك (حوالي ١٥ م.ب).';
+        });
+        if(!active()) return;
+        mode=result;
+        if(mode==='smart' && x.smart) localStorage.setItem('misbah-ai-used','1');
+      }
       if(seq!==sequence || !preview.isConnected) return;
       const image=mode==='saved'?x.saved.image:x.transparent?x.original:x[mode];
       const cut=mode==='saved'?x.saved.cut:x.transparent || mode==='original'?false:image===x.smart?'ai':true;
@@ -1041,7 +1066,7 @@ async function productDetails(p, list, saved, custom) {
       shown={src:x.src,image,cut};
       imageState.hidden=true;
       preview.hidden=false;
-      hint.textContent=x.transparent?'الخلفية شفافة من البداية، ما تحتاج قص.':mode==='original'?'هذه الصورة قبل القص.':mode==='saved'?'هذه النسخة المحفوظة للإعلان.':'معاينة فقط. اختر دور الصورة ثم احفظها لاستخدامها في الإعلان.';
+      hint.textContent=x.transparent?'الخلفية شفافة من البداية، ما تحتاج قص.':mode==='original'?'هذه الصورة قبل القص.':mode==='saved'?'هذه النسخة المحفوظة للإعلان.':'اختر دور الصورة ثم احفظها لاستخدامها في الإعلان.';
     } catch(err) {
       if(seq!==sequence || !preview.isConnected) return;
       imageState.hidden=true;
@@ -1064,9 +1089,9 @@ async function productDetails(p, list, saved, custom) {
       finally {b.disabled=false;if(b.isConnected) draw();}
     };
   }
-  $('#retryPhoto').onclick=()=>selectPhoto(current,'auto');
+  $('#retryPhoto').onclick=()=>selectPhoto(current,'smart');
   $('#compare').onclick=()=>{
-    if(mode==='original') return selectPhoto(current,current.previous || 'auto');
+    if(mode==='original') return selectPhoto(current,current.previous || 'smart');
     current.previous=mode;
     selectPhoto(current,'original');
   };
