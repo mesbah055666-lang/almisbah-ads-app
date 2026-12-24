@@ -168,12 +168,6 @@ async function trackURL(t) {
 // ------------------------------------------------------------------ data shortcuts
 let S = null;   // settings
 async function settings(fresh) { if (!S || fresh) S = await getJSON('settings.json', {}); return S; }
-async function ads(limit = 25) {
-  const dir = await gh(`${repoPath()}/contents/data/ads?ref=main&t=${Date.now()}`) || [];
-  const ids = dir.filter(x => x.type === 'dir').map(x => x.name).sort().reverse().slice(0, limit);
-  const ms = await Promise.all(ids.map(id => getJSON(`ads/${id}/meta.json`, null)));
-  return ms.filter(m => m && !m.deleted);
-}
 function tzNow(tz) { const p = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short' }).formatToParts(new Date()); const g = t => p.find(x => x.type === t).value; return { date: `${g('year')}-${g('month')}-${g('day')}`, hm: `${g('hour')}:${g('minute')}`, wd: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(g('weekday')) }; }
 function nextSlots(s, n = 3) {
   const tz = s.timezone || 'Asia/Riyadh', now = tzNow(tz), out = [];
@@ -240,6 +234,7 @@ async function watchJobs() {
         CACHE.clear(); shopFiles.clear(); shopRefresh=true;
         await caches.delete('misbah-shop-1').catch(()=>{});
         if ($('#preview') && $('.stage').dataset.edited) return toast('انتهت العملية، احفظ تعديلات الصور قبل تحديث الصفحة');
+        if ($('#adDock') && !$('#adDock').hidden) return toast('انتهت العملية. احفظ ترتيبك قبل تحديث الصفحة.');
         if ($('#tiles')) browse.y=window.scrollY;
         route();
       } }, live.length ? 5000 : 8000);
@@ -274,7 +269,7 @@ async function homePage() {
   const slots = nextSlots(s, 3);
   const metas = await Promise.all(slots.map(x => { const a = (st.slots || {})[x.key]; return a && !['none', 'missed'].includes(a) ? getJSON(`ads/${a}/meta.json`) : null; }));
   const pub = Object.keys(st.history || {}).length;
-  const modeTxt = s.mode === 'auto' ? 'النشر تلقائي' : 'النشر بعد موافقتك';
+  const modeTxt = !st.connected?.snap ? 'سناب غير مربوط' : s.mode === 'auto' ? 'النشر تلقائي' : 'النشر بعد موافقتك';
   let html = hero('المصباح إعلانات', `${s.paused ? '⏸ متوقف مؤقتاً' : modeTxt} · ${esc({ spotlight: 'سبوتلايت', story: 'القصة', both: 'سبوتلايت + القصة' }[s.snap_post] || '')}`) + '<div id="jobs"></div>';
   slots.forEach((x, i) => {
     const m = metas[i];
@@ -298,16 +293,6 @@ async function approve(aid, on) {
     await updJSON(`ads/${aid}/meta.json`, m => { m.approved = on; if (['ready', 'approved'].includes(m.status)) m.status = on ? 'approved' : 'ready'; });
     toast(on ? 'تمت الموافقة، وسيُنشر في موعده' : 'أُلغيت الموافقة'); route();
   } catch (e) { toast(e.message, 1); }
-}
-
-async function adsPage() {
-  paint(hero('الإعلانات', 'جميع الإعلانات المجهّزة والمنشورة'), 'ads');
-  const list = await ads(30);
-  paint(hero('الإعلانات', `${num(list.length)} إعلان`) + '<div id="jobs"></div>' + (list.length ? `<div class="card list">${list.map(m => `
-    <a class="item" href="#ad/${m.id}"><div class="thumb" style="display:flex;align-items:center;justify-content:center;color:#fff">▶</div>
-    <div class="grow"><div class="ttl">${esc(m.product.name)}</div><div class="mut small">${m.slot ? 'موعده ' + esc(m.slot) : esc((m.created || '').slice(0, 10))}</div></div>${chip(m.status)}</a>`).join('')}</div>`
-    : '<div class="empty">لا توجد إعلانات حتى الآن.<br>اختيار التصنيفات من صفحة «المنتجات» أو الصق رابط منتج.</div>'), 'ads');
-  watchJobs();
 }
 
 async function adPage(aid) {
@@ -379,7 +364,21 @@ async function adPage(aid) {
     const r = await shP;
     if (r && r.v === 'yes') { await dispatch('redo', aid, `template=${pickT} ${r.text}`.trim()); toast('جارٍ إعادة إنشاء الإعلان، وسيصلك إشعار عند الانتهاء'); }
   });
-  on('now', async () => { if (await ask('هل تريد نشر الإعلان على سناب شات الآن؟', 'نشر')) { await dispatch('publish', aid); toast('بدأ النشر'); } });
+  if ($('#now')) $('#now').disabled = !(['approved','ready'].includes(m.status) || (m.status==='failed' && m.failed_action==='publish'));
+  on('now', async () => {
+    const b=$('#now'); b.disabled=true;
+    try {
+      const st=await getJSONfresh('state.json',{});
+      if (!st.connected?.snap) {
+        if (await ask('اربط ملف سناب العام أولًا ثم ارجع للإعلان للنشر اليدوي.','فتح الإعدادات')) location.hash='#settings';
+      } else if (await ask('نشر هذا الإعلان على سناب الآن وإزالته من طابور الانتظار؟','نشر الآن')) {
+        await dispatch('publish',aid);
+        toast('بدأ إرسال الإعلان إلى سناب');
+        return;
+      }
+    } catch(err) { toast(err.message,1); }
+    b.disabled=false;
+  });
   on('del', async () => { if (await ask('هل تريد حذف الإعلان؟', 'احذف', true)) { await updJSON(`ads/${aid}/meta.json`, x => { x.deleted = true; }); toast('تم الحذف'); location.hash = '#ads'; } });
 }
 const s0 = () => S || {};
@@ -692,6 +691,8 @@ async function settingsPage() {
     <button class="btn sec" id="c_salla">اربط سلة ${conn.salla ? '✓' : ''}</button>
     <label class="f">Client ID لتطبيق سناب (من Business Manager)<input type="text" id="snap_client_id" dir="ltr" value="${esc(s.snap_client_id || '')}"></label>
     <label class="f">معرّف ملفك العام في سناب (Profile ID)<input type="text" id="snap_profile_id" dir="ltr" value="${esc(s.snap_profile_id || '')}"></label>
+    ${!conn.snap ? sw('autoOnLink','تشغيل النشر التلقائي عند ربط سناب',s.auto_on_snap_link !== false) : ''}
+    <div class="mut">عند تفعيل النشر التلقائي، يُرسل الإعلان في الموعد القادم دون انتظار موافقة. يمكنك أيضًا النشر الآن من الإعلان نفسه. يتطلب الربط صلاحيات النشر على الملف العام وإضافة SNAP_CLIENT_SECRET في أسرار GitHub.</div>
     <button class="btn sec" id="c_snap">اربط سناب ${conn.snap ? '✓' : ''}</button>
     <div class="mut small">تُضاف الأسرار (Client Secret) في GitHub فقط، وليس هنا.</div>
    </div>
@@ -740,7 +741,10 @@ async function settingsPage() {
   getJSON('catalog.json', { categories: [] }).then(c => { const cats = (c && c.categories) || [], on = new Set((s.tamara_categories || []).map(String));
     $('#tamcats').innerHTML = cats.length ? `<div class="chips">${cats.map(x => `<label class="chipc"><input type="checkbox" name="tamcat" value="${esc(x.id)}" ${on.has(String(x.id)) ? 'checked' : ''}>${esc(x.name)}</label>`).join('')}</div>` : 'لا توجد تصنيفات بعد.'; }).catch(() => { $('#tamcats').textContent = 'تعذّر تحميل التصنيفات.'; });
   const showVoice = () => { const v = $('[data-seg=voice_provider] .on').dataset.val; $$('[data-show]').forEach(x => x.style.display = x.dataset.show === v ? '' : 'none'); };
-  $$('[data-seg]').forEach(g => $$('button', g).forEach(b => b.onclick = () => { $$('button', g).forEach(x => x.classList.remove('on')); b.classList.add('on'); if (g.dataset.seg === 'voice_provider') showVoice(); if (g.dataset.seg === 'mode') $('#noreview').style.display = b.dataset.val === 'auto' ? 'none' : ''; }));
+  $$('[data-seg]').forEach(g => $$('button', g).forEach(b => b.onclick = () => { $$('button', g).forEach(x => x.classList.remove('on')); b.classList.add('on'); if (g.dataset.seg === 'voice_provider') showVoice(); if (g.dataset.seg === 'mode') {
+    $('#noreview').style.display = b.dataset.val === 'auto' ? 'none' : '';
+    if ($('#autoOnLink')) $('#autoOnLink').checked=b.dataset.val==='auto';
+  } }));
   showVoice(); pushCard(); drawTracks(s);
   $('#addtrack').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
@@ -751,7 +755,15 @@ async function settingsPage() {
   const connect = async (prov) => {
     const id = $('#' + prov + '_client_id').value.trim();
     if (!id) return toast('يرجى إدخال Client ID أولاً', 1);
-    await updJSON('settings.json', x => { x[prov + '_client_id'] = id; if (prov === 'snap') x.snap_profile_id = $('#snap_profile_id').value.trim(); }); S = null;
+
+    await updJSON('settings.json', x => {
+      x[prov + '_client_id'] = id;
+      if (prov==='snap') {
+        x.snap_profile_id = $('#snap_profile_id').value.trim();
+        if ($('#autoOnLink')) x.auto_on_snap_link=$('#autoOnLink').checked;
+        x.snap_post=$('[data-seg=snap_post] .on')?.dataset.val || x.snap_post;
+      }
+    }); S = null;
     const q = new URLSearchParams({ client_id: id, response_type: 'code', redirect_uri: REDIRECT(), state: prov + '-' + Math.random().toString(36).slice(2, 12),   // Salla needs a state of 8+ characters
       scope: prov === 'salla' ? 'offline_access' : 'snapchat-profile-api' });
     const url = (prov === 'salla' ? 'https://accounts.salla.sa/oauth2/auth?' : 'https://accounts.snapchat.com/login/oauth2/authorize?') + q;
@@ -776,6 +788,7 @@ async function settingsPage() {
     try {
       await updJSON('settings.json', x => {
         $$('[data-seg]').forEach(g => { const on = $('.on', g); if (on) x[g.dataset.seg] = on.dataset.val; });   // nothing picked = keep the saved value
+        if ($('#autoOnLink')) x.auto_on_snap_link=$('#autoOnLink').checked;
         x.music_mode = $('#music_mode').value;
         ['eleven_voice_ids', 'lahajati_voice_ids'].forEach(k => { x[k] = $('#' + k).value.split(/[\s,]+/).filter(Boolean); });
         const dv = ($('[name=dvoice]:checked') || {}).value; x.eleven_voice_id = dv && x.eleven_voice_ids.includes(dv) ? dv : (x.eleven_voice_ids.includes(s.eleven_voice_id) ? s.eleven_voice_id : x.eleven_voice_ids[0] || '');
@@ -932,10 +945,13 @@ async function productDetails(p, list, saved, custom) {
   const featurePath='features/'+p.id+'.json';
   if (location.hash !== '#products/'+p.id) return;
   const sources = photos(p);
-  const selected=(saved.frames || []).map(f=>({src:f.src || f.image,image:f.image,cut:f.cut}));
-  const items=selected.map(f=>({src:f.src,saved:f}));
-  for (const src of sources) if (!items.some(i=>i.src===src)) items.push({src});
-  let current = items[0], dirty = false, working=false;
+  const existing=(saved.frames || []).map(f=>({src:f.src || f.image,image:f.image,cut:f.cut}));
+  let automatic=saved.automatic ?? !existing.length;
+  const selected=automatic ? [] : [...existing];
+  const excluded=new Set(saved.excluded || []), originals=new Set(saved.originals || []);
+  const items=existing.map(f=>({src:f.src,saved:f,original:originals.has(f.src) && f.cut===false ? f.image : null}));
+  for(const src of [...sources,...excluded]) if(!items.some(i=>i.src===src)) items.push({src});
+  let current=items.find(x=>!excluded.has(x.src)) || items[0], dirty=false, working=false, saving=false;
   const back = '<a href="#products">‹ كل المنتجات</a>';
   paint(`<div class="row detailTop">${back}<span class="chip ${stock(p)?'ok':'bad'}">${stock(p)?p.unlimited?'متوفر':'المخزون · '+num(p.quantity):'غير متوفر'}</span></div>
    <div id="jobs"></div>
@@ -949,11 +965,17 @@ async function productDetails(p, list, saved, custom) {
       <button data-backdrop="grid" aria-label="شفافية"></button>
     </div>
     <div class="rail" id="thumbs"></div>
+    <div class="photoRules">
+      <label><input id="keepImage" type="checkbox">استخدام بدون قص</label>
+      <label><input id="excludeImage" type="checkbox">استبعاد الصورة</label>
+    </div>
+    <label class="switch">توزيع الصور تلقائيًا<input id="autoImages" type="checkbox"></label>
+    <div class="mut" id="distribution"></div>
     <div id="cropHint" class="mut" aria-live="polite"></div>
     <div class="row extraActions"><button id="retryPhoto" class="linkBtn" hidden>إعادة المحاولة</button>
       <button class="linkBtn" id="smart">تجربة قص ذكي</button>
       <label class="linkBtn">＋ رفع صورة<input hidden type="file" accept="image/*" id="upload"></label></div>
-    <div class="btns"><button class="btn" id="primary">اجعلها الرئيسية</button><button class="btn sec" id="secondary">إضافة ثانوية</button></div>
+    <div class="btns" id="manualPhotos"><button class="btn" id="primary">اجعلها الرئيسية</button><button class="btn sec" id="secondary">إضافة ثانوية</button></div>
     <div id="chosenPhotos" class="rail"></div>
     <button class="btn" id="saveArt">حفظ صور الإعلان</button>
     <div class="mut small" id="artNotice">الصور المحفوظة تظهر في المستودع العام.</div>
@@ -1009,33 +1031,57 @@ async function productDetails(p, list, saved, custom) {
         $('img',b).onerror=()=>{b.textContent='صورة '+num(+b.dataset.img+1);};
       });
     }
-    $$('[data-img]').forEach(b=>b.classList.toggle('active',items[b.dataset.img]===current));
+    $$('[data-img]').forEach(b=>{
+      const x=items[b.dataset.img];
+      b.classList.toggle('active',x===current);
+      b.classList.toggle('excluded',excluded.has(x.src));
+      b.dataset.badge=excluded.has(x.src)?'مستبعدة':originals.has(x.src)?'بدون قص':'';
+      b.disabled=saving;
+    });
+    const omitted=excluded.has(current?.src), keep=originals.has(current?.src);
+    const count=items.filter(x=>!excluded.has(x.src)).length;
+    $('#autoImages').checked=automatic;
+    $('#autoImages').disabled=saving;
+    $('#excludeImage').checked=omitted;
+    $('#excludeImage').disabled=!current || saving;
+    $('#keepImage').checked=keep;
+    $('#keepImage').disabled=!current || omitted || saving;
+    $('#distribution').textContent=automatic
+      ? 'متاحة للتوزيع: '+num(count)+' · يختار المحرك حتى ٤ صور حسب القالب. لإدارة الرئيسية والثانويات أوقف التوزيع التلقائي.'
+      : 'اختيار يدوي · حدّد صورة رئيسية وحتى ٣ صور ثانوية.';
+    $('#manualPhotos').hidden=automatic;
+    $('#chosenPhotos').hidden=automatic;
     $('#chosenPhotos').innerHTML=selected.map((x,i)=>`<button data-remove="${i}" aria-label="حذف الصورة ${num(i+1)}"><img src="${esc(x.image)}" alt="">${i?'ثانوية '+num(i):'الرئيسية'} ×</button>`).join('');
-    $$('[data-remove]').forEach(b=>b.onclick=()=>{selected.splice(+b.dataset.remove,1);dirty=true;draw();});
+    $$('[data-remove]').forEach(b=>b.onclick=()=>{if(saving)return;selected.splice(+b.dataset.remove,1);dirty=true;draw();});
     const idx=selected.findIndex(x=>x.src===current?.src);
-    $('#primary').disabled=!shown || (selected.length>=4 && idx<0);
-    $('#secondary').disabled=!shown || idx===0 || !selected.length || (idx<0 && selected.length>=4);
+    $('#primary').disabled=saving || omitted || !shown || (selected.length>=4 && idx<0);
+    $('#secondary').disabled=saving || omitted || !shown || idx===0 || !selected.length || (idx<0 && selected.length>=4);
     $('#secondary').textContent=idx>0?'تحديث الثانوية':'إضافة ثانوية';
-    $('#saveArt').disabled=!dirty;
-    $('#saveArt').textContent=selected.length?'حفظ صور الإعلان':'تأكيد إزالة الاختيارات';
+    $('#saveArt').disabled=saving || !dirty || working || (automatic?!count:!selected.length);
+    $('#single').disabled=saving || list.ids.includes(p.id);
+    $('#instant').disabled=saving;
+    $('#upload').disabled=saving;
+    if(!saving) $('#saveArt').textContent='حفظ خيارات الصور';
     $('#saveArt').hidden=!selected.length && !dirty;
     $('#artNotice').hidden=!dirty;
     $('#restore').hidden=!saved.frames?.length && !dirty;
-    $('#single').disabled=list.ids.includes(p.id);
-    if ($('#single').disabled) $('#single').textContent='✓ في قائمة الإعلانات';
-    $('#compare').hidden=!current || current.transparent || !shown;
+    $('#restore').disabled=saving;
+    if (list.ids.includes(p.id)) $('#single').textContent='✓ في قائمة الإعلانات';
+    $('#compare').hidden=saving || omitted || keep || !current || current.transparent || !shown;
     $('#compare').textContent=mode==='original'?'عرض نتيجة القص':'مقارنة بالأصل';
-    $('#smart').hidden=!current || current.transparent || working || !shown;
+    $('#smart').hidden=saving || omitted || keep || !current || current.transparent || working || !shown;
     $('#smart').textContent=mode==='smart'?'تجربة قص سريع':'قص ذكي ✦';
     $('#previewLabel').textContent=!current?'لا توجد صورة':working?'تجهيز المعاينة…':!shown?'الأصل فقط':current.transparent?'شفافة من سلة' :
       mode==='original'?'الصورة الأصلية':mode==='saved'?'الصورة المعتمدة':mode==='smart'?'نتيجة القص الذكي':'نتيجة القص السريع';
     if(current?.transparent && !/^https:/.test(current.src)) $('#previewLabel').textContent='صورة شفافة';
+    if(omitted || keep) $('#previewLabel').textContent=omitted?'مستبعدة من الإعلان':'الأصل بدون قص';
   }
 
   async function selectPhoto(x, requested) {
     const seq=++sequence;
     current=x;
-    mode=requested || (x?.saved?'saved':'smart');
+    const omit=excluded.has(x?.src),keep=originals.has(x?.src);
+    mode=omit || keep?'original':requested || (x?.saved?'saved':'smart');
     shown=null;
     working=!!x;
     preview.hidden=true;
@@ -1066,7 +1112,7 @@ async function productDetails(p, list, saved, custom) {
       shown={src:x.src,image,cut};
       imageState.hidden=true;
       preview.hidden=false;
-      hint.textContent=x.transparent?'الخلفية شفافة من البداية، ما تحتاج قص.':mode==='original'?'هذه الصورة قبل القص.':mode==='saved'?'هذه النسخة المحفوظة للإعلان.':'اختر دور الصورة ثم احفظها لاستخدامها في الإعلان.';
+      hint.textContent=omit?'لن تظهر هذه الصورة في الإعلان.':keep?'ستُستخدم الصورة كاملة بخلفيتها.':x.transparent?'الخلفية شفافة من البداية، ما تحتاج قص.':mode==='original'?'هذه الصورة قبل القص.':mode==='saved'?'هذه النسخة المحفوظة للإعلان.':'اختر دور الصورة ثم احفظها لاستخدامها في الإعلان.';
     } catch(err) {
       if(seq!==sequence || !preview.isConnected) return;
       imageState.hidden=true;
@@ -1095,16 +1141,50 @@ async function productDetails(p, list, saved, custom) {
     current.previous=mode;
     selectPhoto(current,'original');
   };
-  $('#smart').onclick=()=>selectPhoto(current,mode==='smart'?'auto':'smart');
+  $('#smart').onclick=async()=>{
+    const x=current;
+    await selectPhoto(x,mode==='smart'?'auto':'smart');
+    if(automatic && current===x && shown && shown.cut) {
+      x.saved={...shown};
+      dirty=true;draw();
+    }
+  };
   function choose(primary) {
     if(!shown) return;
     const idx=selected.findIndex(x=>x.src===shown.src);
     if(idx>=0) selected.splice(idx,1);
     selected.splice(primary?0:idx<0?selected.length:idx,0,{...shown});
     dirty=true;
-    hint.textContent='تم الاختيار. اضغط «حفظ صور الإعلان» لتثبيت النتيجة.';
+    hint.textContent='تم الاختيار. اضغط «حفظ خيارات الصور» لتثبيت النتيجة.';
     draw();
   }
+  $('#autoImages').onchange=e=>{
+    automatic=e.target.checked;
+    dirty=true;draw();
+  };
+  $('#excludeImage').onchange=e=>{
+    if(!current) return;
+    if(e.target.checked) {
+      if(items.filter(x=>!excluded.has(x.src)).length<=1){
+        e.target.checked=false;return toast('اترك صورة واحدة على الأقل للإعلان',1);
+      }
+      excluded.add(current.src);
+      const idx=selected.findIndex(f=>f.src===current.src);
+      if(idx>=0) selected.splice(idx,1);
+    } else excluded.delete(current.src);
+    automatic=true;dirty=true;
+    selectPhoto(current);
+  };
+  $('#keepImage').onchange=async e=>{
+    const x=current;
+    if(!x) return;
+    if(e.target.checked) originals.add(x.src); else originals.delete(x.src);
+    const idx=selected.findIndex(f=>f.src===x.src);
+    if(idx<0) automatic=true;
+    x.saved=null;dirty=true;
+    await selectPhoto(x);
+    if(current===x && shown && idx>=0 && selected[idx]?.src===x.src) selected[idx]={...shown};
+  };
   $('#primary').onclick=()=>choose(true);
   $('#secondary').onclick=()=>choose(false);
   $('#upload').onchange=async e=>{
@@ -1116,17 +1196,38 @@ async function productDetails(p, list, saved, custom) {
       const src=canvas.toDataURL('image/webp',.97);
       const x={src,original:src,transparent:transparentBackground(canvas)};
       items.push(x);
+      dirty=true;
       await selectPhoto(x);
     } catch {toast('تعذّرت قراءة الصورة',1);}
     finally {URL.revokeObjectURL(url);e.target.value='';}
   };
   async function save() {
-    const frames=selected.map(x=>({image:x.image,src:x.src===x.image?null:x.src,cut:x.cut}));
-    await putJSON(path,{frames});
-    saved.frames=frames;
-    for(const x of items) x.saved=selected.find(s=>s.src===x.src);
-    dirty=false;
-    toast('تم حفظ صور الإعلان');
+    if(saving || working) throw Error('انتظر اكتمال المعاينة');
+    const chosen=automatic?items.filter(x=>!excluded.has(x.src)):selected.map(f=>items.find(x=>x.src===f.src));
+    if(!chosen.length) throw Error('اختر صورة رئيسية أو فعّل التوزيع التلقائي');
+    saving=true;draw();
+    try {
+      const frames=[];
+      for(const [index,x] of chosen.entries()){
+        if(excluded.has(x.src)) throw Error('أزل الصورة المستبعدة من الاختيار');
+        $('#saveArt').textContent='تجهيز الصورة '+num(index+1)+' من '+num(chosen.length);
+        const keep=originals.has(x.src);
+        let frame=automatic?x.saved:selected[index];
+        if(!frame || keep){
+          const type=await preparePhoto(x,keep?'original':'smart',()=>preview.isConnected,()=>{});
+          const image=keep||x.transparent?x.original:x[type];
+          if(!image) throw Error('تعذّر تجهيز الصورة '+num(index+1)+'، استبعدها أو أعد المحاولة');
+          frame={image,cut:keep||x.transparent?false:type==='smart'?'ai':true};
+        }
+        frames.push({image:frame.image,src:x.src===frame.image?null:x.src,cut:frame.cut});
+      }
+      const prefs={frames,automatic,excluded:[...excluded],originals:[...originals]};
+      await putJSON(path,prefs);
+      Object.assign(saved,prefs);
+      for(const x of items) x.saved=frames.find(f=>(f.src || f.image)===x.src);
+      dirty=false;
+      toast('تم حفظ خيارات الصور');
+    } finally {saving=false;if(preview.isConnected) draw();}
   }
   action('#saveArt',save);
   action('#restore',async()=>{if(await ask('إزالة الاختيارات المحفوظة لهذا المنتج والعودة لصور سلة؟','استعادة')) {await putJSON(path,{frames:[]}); await productsPage(p.id);}});

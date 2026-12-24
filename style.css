@@ -163,3 +163,29 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .backdrops{display:flex;align-items:center;gap:12px;padding:0 4px}
 .backdrops button{width:31px;height:31px;border-radius:50%;background:var(--key);border:3px solid var(--s1);outline:1px solid var(--line);cursor:pointer}
 .backdrops button[aria-pressed=true]{outline:2px solid var(--acc)}
+
+/* Priority queue */
+.adGroup{padding:0 10px;gap:0}
+.adRow{display:flex;align-items:center;border-bottom:1px solid var(--line);padding:12px 0;gap:6px}
+.adRow:last-child{border-bottom:none}
+.adRow label{padding:12px 4px;display:flex;cursor:pointer}
+.adRow input{width:22px;height:22px;accent-color:var(--acc);margin:0}
+.adRow:has(input:checked){background:var(--s2)}
+.adRank,.playAd{display:grid;place-items:center;border-radius:12px;min-width:30px;height:36px;font-weight:800;background:var(--s2)}
+.playAd{background:var(--acc);color:white;font-size:12px}
+.adRow .ttl{color:var(--tx);overflow-wrap:anywhere}
+.adRow .chip{display:inline-block;margin-top:5px;font-size:11px}
+#adRows.editing{padding-bottom:210px}
+#adDock{position:fixed;bottom:calc(76px + env(safe-area-inset-bottom));right:3%;left:3%;max-width:510px;margin:auto;z-index:4;background:var(--s1);border:1px solid var(--line);border-radius:19px;box-shadow:0 3px 22px #0b093030;padding:10px 14px;display:grid;gap:8px}
+.adMoves{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.adMoves button{background:var(--s2);color:var(--acc);border:0;border-radius:12px;font-weight:800;font-size:13px;min-height:42px;padding:5px 2px;cursor:pointer}
+.adMoves button:disabled{opacity:.45}
+#adDock .btn{font-size:14px}
+.photoRules{display:flex;gap:6px;flex-wrap:wrap}
+.photoRules label{display:flex;align-items:center;justify-content:center;gap:5px;flex:1 0 auto;padding:10px 5px;border-radius:12px;background:var(--s2);font-size:13px;font-weight:700;cursor:pointer}
+.photoRules input{accent-color:var(--acc);width:19px;height:19px;margin:0}
+.photoRules label:has(#excludeImage:checked){background:var(--badbg);color:var(--bad)}
+#thumbs button{position:relative}
+#thumbs button.excluded img{opacity:.34;filter:grayscale(1)}
+#thumbs button:not([data-badge=""])::after{content:attr(data-badge);position:absolute;bottom:3px;left:3px;right:3px;background:var(--tx);color:var(--s1);font-size:11px;border-radius:7px;padding:2px}
+#thumbs button.excluded::after{background:var(--bad);color:#fff}
