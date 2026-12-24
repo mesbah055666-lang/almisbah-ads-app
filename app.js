@@ -91,6 +91,13 @@ async function gh(path, opt = {}) {
 const SHA = {};
 const CACHE = new Map();      // short-lived copies, so moving between pages doesn't refetch everything
 async function getJSON(path, dflt = null) {
+  if (path === 'catalog.json') {
+    const hit = CACHE.get(path);
+    if (hit && Date.now() - hit.at < 60000) return hit.v;
+    const v = await gh(`${repoPath()}/contents/data/catalog.json?ref=main`, {headers:{Accept:'application/vnd.github.raw'}}) || dflt;
+    CACHE.set(path,{at:Date.now(),v});
+    return v;
+  }
   const hit = CACHE.get(path); if (hit && Date.now() - hit.at < 20000) return JSON.parse(JSON.stringify(hit.v));
   const v = await getJSONfresh(path, dflt); CACHE.set(path, { at: Date.now(), v }); return JSON.parse(JSON.stringify(v));
 }
@@ -227,7 +234,12 @@ async function watchJobs() {
       b.disabled = true; b.textContent = '…';
       try { await gh(`${repoPath()}/actions/runs/${b.dataset.cancel}/cancel`, { method: 'POST' }); localStorage.removeItem('misbah_sent'); toast('أُلغيت العملية.'); b.closest('.phase').style.opacity = .45; setTimeout(watchJobs, 3000); }
       catch (e) { b.disabled = false; b.textContent = '✕'; toast('تعذّر الإلغاء: ' + e.message, 1); } });
-    if (live.length || Date.now() - (+localStorage.getItem('misbah_kick') || 0) < 60e3) jobT = setTimeout(async () => { const was = !!$('#jobs .phase'); await watchJobs(); if (was && !$('#jobs .phase')) { CACHE.clear(); route(); } }, live.length ? 5000 : 8000);
+    if (live.length || Date.now() - (+localStorage.getItem('misbah_kick') || 0) < 60e3) jobT = setTimeout(async () => { const was = !!$('#jobs .phase'); await watchJobs(); if (was && !$('#jobs .phase')) {
+        CACHE.clear();
+        if ($('#preview') && $('.stage').dataset.edited) return toast('انتهت العملية، احفظ تعديلات الصور قبل تحديث الصفحة');
+        if ($('#tiles')) browse.y=window.scrollY;
+        route();
+      } }, live.length ? 5000 : 8000);
   } catch (e) { /* offline: ignore */ }
 }
 
@@ -377,6 +389,13 @@ function photos(p) {
   return [...new Set(urls.filter(u => !u.includes('-thumbnail.') || !urls.includes(u.replace('-thumbnail.', '-standard.'))))];
 }
 
+async function refreshStore(target = '') {
+  try {
+    await dispatch('sync', target);
+    toast('بدأ التحديث، تقدر تتابع التصفح');
+  } catch (err) { toast(err.message, 1); }
+}
+
 async function productsPage(id) {
   paint(hero('متجر الإعلانات', 'جارٍ التحميل…'), 'products');
   const [s, c, list, usage] = await Promise.all([settings(true), getJSON('catalog.json', { categories: [], products: {} }),
@@ -489,7 +508,8 @@ async function productsPage(id) {
       grid(false);
     }
   };
-  $('#find').oninput = e => { browse.query = e.target.value; grid(); };
+  let typing;
+  $('#find').oninput = e => { browse.query = e.target.value; clearTimeout(typing); typing=setTimeout(()=>{if(e.target.isConnected) grid();},140); };
   $('#category').onchange = e => { browse.category = e.target.value; grid(); };
   $$('[data-filter]').forEach(b => b.onclick = () => {
     browse.filter = b.dataset.filter;
@@ -521,8 +541,13 @@ async function productsPage(id) {
     await dispatch('add_text', '', arg); $('#adtext').value = ''; $('#adimg').value = ''; toast('بدأ تجهيز الإعلان، وسيصلك إشعار عند الانتهاء'); };
   $('#addurl').onclick = async () => { const u = $('#url').value.trim(); if (!/^https?:\/\//.test(u)) return toast('يرجى لصق رابط المنتج كاملاً', 1); await dispatch('add_url', '', u); $('#url').value = ''; toast('بدأ تجهيز الإعلان، وسيصلك إشعار عند الانتهاء'); };
   $('#sync').onclick = async () => {
-    try { await dispatch('sync'); toast('جارٍ تحديث كتالوج المتجر من سلة'); }
-    catch(err) { toast(err.message,1); }
+    const cat = categories.get(browse.category);
+    const r = await sheet(`<b>تحديث من سلة</b>
+      ${cat ? `<button class="btn" data-v="category">تحديث ${esc(cat.name)} وفروعه</button>` : '<span class="mut">اختر تصنيفًا من القائمة لتحديثه وحده.</span>'}
+      <button class="btn sec" data-v="store">تحديث المتجر بالكامل</button>
+      <div class="mut">لتحديث منتج واحد افتح تفاصيله. التحديث الكامل يستهلك طلبات أكثر.</div>
+      <button class="linkBtn" data-v="no">إلغاء</button>`);
+    if (r && r.v !== 'no') await refreshStore(r.v === 'category' ? 'category-'+cat.id : '');
   };
 }
 
@@ -924,11 +949,13 @@ async function productDetails(p, list) {
   let current = items[0], dirty = false;
   const back = '<a href="#products">‹ كل المنتجات</a>';
   paint(`<div class="row detailTop">${back}<span class="chip ${stock(p)?'ok':'bad'}">${stock(p)?p.unlimited?'متوفر':'المخزون · '+num(p.quantity):'غير متوفر'}</span></div>
+   <div id="jobs"></div>
    <section class="card">
     <div class="stage"><img id="preview" alt="معاينة صورة الإعلان"></div>
     <div class="rail" id="thumbs"></div>
     <div class="row"><b class="grow">${esc(p.name)}</b><strong>${priceTag(p)}</strong></div>
     <div class="mut">${esc([p.brand,p.sku].filter(Boolean).join(' · '))}</div>
+    <button class="btn sec" id="refreshOne">↻ تحديث هذا المنتج من سلة</button>
     <details><summary>تفاصيل المنتج والمواصفات</summary><p style="white-space:pre-line">${esc(p.description || p.subtitle || 'لا يوجد وصف')}</p>
     ${(p.specs||[]).map(x=>`<p>${esc(x.label)} ${esc(x.value)}</p>`).join('')}
     ${/^https:\/\//.test(p.url)?`<a href="${esc(p.url)}" target="_blank" rel="noopener">فتح في المتجر ↗</a>`:''}</details>
@@ -945,8 +972,11 @@ async function productDetails(p, list) {
    </section>
    <button class="btn" id="single">${list.ids.includes(p.id)?'✓ في قائمة الإعلانات':'إضافة لقائمة الإعلانات'}</button>
    <button class="btn sec" id="instant">إنشاء إعلان الآن</button>`, 'products');
+  $('#refreshOne').onclick = () => refreshStore('product-'+p.id);
+  watchJobs();
   function draw() {
     if (!$('#preview') || !$('#preview').isConnected) return;
+    if (dirty || current) $('.stage').dataset.edited = dirty ? '1' : '';
     $('#preview').src = current?.image || current?.src || 'icon-192.png';
     $('#thumbs').innerHTML = items.map((x,i)=>`<button data-img="${i}" class="${current===x?'active':''}"><img src="${esc(x.src)}" alt="صورة ${num(i+1)}"></button>`).join('');
     $('#chosenPhotos').innerHTML = selected.map((x,i)=>`<button data-remove="${i}"><img src="${esc(x.image || x.src)}" alt="">${i?'ثانوية '+num(i):'الرئيسية'} ×</button>`).join('');
