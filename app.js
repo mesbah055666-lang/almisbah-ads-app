@@ -94,7 +94,7 @@ async function getJSON(path, dflt = null) {
   if (path === 'catalog.json') {
     const hit = CACHE.get(path);
     if (hit && Date.now() - hit.at < 60000) return hit.v;
-    const v = await gh(`${repoPath()}/contents/data/catalog.json?ref=main`, {headers:{Accept:'application/vnd.github.raw'}}) || dflt;
+    const v = await mobileCatalog().catch(()=>null) || await gh(`${repoPath()}/contents/data/catalog.json?ref=main`, {headers:{Accept:'application/vnd.github.raw'}}) || dflt;
     CACHE.set(path,{at:Date.now(),v});
     return v;
   }
@@ -237,7 +237,8 @@ async function watchJobs() {
       try { await gh(`${repoPath()}/actions/runs/${b.dataset.cancel}/cancel`, { method: 'POST' }); localStorage.removeItem('misbah_sent'); toast('أُلغيت العملية.'); b.closest('.phase').style.opacity = .45; setTimeout(watchJobs, 3000); }
       catch (e) { b.disabled = false; b.textContent = '✕'; toast('تعذّر الإلغاء: ' + e.message, 1); } });
     if (live.length || Date.now() - (+localStorage.getItem('misbah_kick') || 0) < 60e3) jobT = setTimeout(async () => { const was = !!$('#jobs .phase'); await watchJobs(); if (was && !$('#jobs .phase')) {
-        CACHE.clear();
+        CACHE.clear(); shopFiles.clear(); shopRefresh=true;
+        await caches.delete('misbah-shop-1').catch(()=>{});
         if ($('#preview') && $('.stage').dataset.edited) return toast('انتهت العملية، احفظ تعديلات الصور قبل تحديث الصفحة');
         if ($('#tiles')) browse.y=window.scrollY;
         route();
@@ -401,11 +402,25 @@ async function refreshStore(target = '') {
 }
 
 async function productsPage(id) {
-  paint(hero('متجر الإعلانات', 'جارٍ التحميل…'), 'products');
-  const [s, c, list, usage] = await Promise.all([getJSON('settings.json',{}), getJSON('catalog.json', { categories: [], products: {} }),
+  const requested = location.hash;
+  const empty = { categories: [], products: {} };
+  if (id && /^\d+$/.test(id)) {
+    const card = CACHE.get('catalog.json')?.v.products[id];
+    const shown = document.querySelector('[data-image="'+id+'"] img:not([hidden])')?.src;
+    paint(`<div class="row detailTop"><a href="#products">‹ كل المنتجات</a></div>
+      <div class="card">${shown ? '<div class="stage"><img alt="" src="'+esc(shown)+'"></div>' : '<div class="skeleton"></div>'}
+      <b>${esc(card?.name)}</b><span class="mut">جارٍ تحميل التفاصيل…</span></div>`, 'products');
+    const [full,art,custom,list] = await Promise.all([detailFor(id).catch(()=>null),getJSON('art/'+id+'.json',{}),
+      getJSON('features/'+id+'.json',{}),getJSON('selection.json',{ids:[]})]);
+    const product = full || card || (await getJSON('catalog.json',empty)).products[id];
+    if (requested !== location.hash) return;
+    if (product) return productDetails(product, list, art, custom);
+  }
+  if (!CACHE.has('catalog.json')) paint(hero('متجر الإعلانات', 'جارٍ تحميل المنتجات…')+'<div class="tiles">'+ '<div class="skeleton"></div>'.repeat(6)+'</div>', 'products');
+  const [s, c, list, usage] = await Promise.all([getJSON('settings.json',{}), getJSON('catalog.json',empty),
     getJSON('selection.json', {ids: []}), getJSON('salla-usage.json', {})]);
-  if (!location.hash.startsWith('#products')) return;
-  if (id && Object.hasOwn(c.products,id)) return productDetails(c.products[id], list);
+  if (requested !== location.hash) return;
+  shopRefresh=false;
   const pending = new Set(list.ids);
   const chosen = new Set((s.categories || []).map(String));
   const products = Object.values(c.products);
@@ -471,6 +486,7 @@ async function productsPage(id) {
     $('#enqueue').textContent = 'إضافة إلى قائمة الإعلانات · ' + num(picked.size);
     $$('[data-check]').forEach(el => el.checked = picked.has(el.dataset.check));
   }
+  const observer = watchCards($('#tiles'),c);
   function grid(reset = true, append = false) {
     if (reset) browse.limit = 24;
     const q = browse.query.trim().toLowerCase();
@@ -486,18 +502,21 @@ async function productsPage(id) {
     }
     $('#result').textContent = num(results.length) + ' منتج';
     const tiles = $('#tiles');
-    if (!append) tiles.replaceChildren();
+    if (!append) {observer.disconnect();tiles.replaceChildren();}
     const markup = results.slice(tiles.childElementCount,browse.limit).map(p => `
       <article class="tile">
        <label class="pick"><input type="checkbox" aria-label="تحديد ${esc(p.name)}" data-check="${esc(p.id)}"></label>
        <a href="#products/${encodeURIComponent(p.id)}">
-        <div class="photo">${p.images?.length ? `<img loading="lazy" decoding="async" src="${esc(p.images[0])}" alt="" onerror="this.replaceWith('تعذّر عرض الصورة')">` : '<span>＋ أضف صورة للإعلان</span>'}
+        <div class="photo" ${p.images?.length ? 'data-image="'+esc(p.id)+'"':''}>${p.images?.length ? '<span class="loadingText">تحميل الصورة…</span><img hidden referrerpolicy="no-referrer" decoding="async" alt="">' : '<span>＋ أضف صورة للإعلان</span>'}
         <span class="chip ${stock(p)?'ok':'bad'}">${stock(p)?'متوفر':'غير متوفر'}</span></div>
         <b dir="auto">${esc(p.name)}</b><strong>${priceTag(p)}</strong>
         <small>${pending.has(p.id)?'✓ في القائمة':p.last_ad?'آخر نشر '+esc(p.last_ad.slice(0,10)):p.last_made?'تم التجهيز':'لم يُعلن عنه'}</small>
        </a>${f==='list'?'<button class="linkBtn" data-drop="'+esc(p.id)+'">إزالة من القائمة</button>':''}
       </article>`).join('') || '<p class="mut">لا توجد منتجات مطابقة. جرّب تغيير البحث أو التصنيف.</p>';
     tiles.insertAdjacentHTML('beforeend', markup);
+    for (const el of $$('[data-image]:not([data-watch])',tiles)) {
+      el.dataset.watch='1';observer.observe(el);
+    }
     $('#more').hidden = results.length <= browse.limit;
     basket();
   }
@@ -908,9 +927,10 @@ window.addEventListener('hashchange', route);
 window.addEventListener('DOMContentLoaded', route);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
-// Remove only near-white pixels connected to the outside. The exact preview is saved.
+// Store the exact pixels shown to the merchant.
 async function photoFrame(src, cut) {
   const img = new Image();
+  img.referrerPolicy='no-referrer';
   img.crossOrigin = 'anonymous';
   img.src = src;
   await img.decode();
@@ -920,56 +940,39 @@ async function photoFrame(src, cut) {
   const h = canvas.height = Math.max(1, Math.round(img.height * scale));
   const ctx = canvas.getContext('2d');
   ctx.drawImage(img,0,0,w,h);
-  if (cut) {
-    const pixels = ctx.getImageData(0,0,w,h), data = pixels.data;
-    const seen = new Uint8Array(w*h), queue = new Int32Array(w*h);
-    let n = 0;
-    function visit(i) {
-      if (seen[i]) return;
-      seen[i] = 1;
-      const j = i*4;
-      if (data[j+3] && Math.min(data[j],data[j+1],data[j+2]) < 241) return;
-      data[j+3] = 0;
-      queue[n++] = i;
-    }
-    for (let i=0;i<w;i++) { visit(i); visit(w*(h-1)+i); }
-    for (let i=0;i<h;i++) { visit(i*w); visit(i*w+w-1); }
-    for (let k=0;k<n;k++) {
-      const i=queue[k];
-      if (i%w) visit(i-1);
-      if (i%w<w-1) visit(i+1);
-      if (i>=w) visit(i-w);
-      if (i<w*(h-1)) visit(i+w);
-    }
-    if (n>w*h*.96) throw Error('خلفية الصورة تشبه المنتج. استخدم الصورة كاملة.');
-    ctx.putImageData(pixels,0,0);
-  }
-  return canvas.toDataURL('image/webp',.96);
+  const out=cut ? await removeBackdrop(canvas,cut==='ai') : canvas;
+  return out.toDataURL('image/webp',.96);
 }
 
-async function productDetails(p, list) {
+async function productDetails(p, list, saved, custom) {
   const path = 'art/'+p.id+'.json';
-  const saved = await getJSON(path, {});
+  const featurePath='features/'+p.id+'.json';
   if (location.hash !== '#products/'+p.id) return;
   const sources = photos(p);
   const items = (saved.frames || []).map(f=>({src:f.src || f.image, image:f.image, cut:f.cut}));
   const selected = [...items];
   for (const src of sources) if (!items.some(i=>i.src===src)) items.push({src});
-  let current = items[0], dirty = false;
+  let current = items[0], dirty = false, working=false;
   const back = '<a href="#products">‹ كل المنتجات</a>';
   paint(`<div class="row detailTop">${back}<span class="chip ${stock(p)?'ok':'bad'}">${stock(p)?p.unlimited?'متوفر':'المخزون · '+num(p.quantity):'غير متوفر'}</span></div>
    <div id="jobs"></div>
    <section class="card">
-    <div class="stage"><img id="preview" alt="معاينة صورة الإعلان"></div>
+    <div class="stage"><span id="imageState">جارٍ تحميل الصورة…</span><img id="preview" referrerpolicy="no-referrer" alt="معاينة صورة الإعلان"></div>
     <label class="btn sec">＋ رفع صورة من الجهاز<input hidden type="file" accept="image/*" id="upload"></label>
     <div class="rail" id="thumbs"></div>
-    <div class="btns"><button class="btn sec" id="whole">صورة كاملة</button><button class="btn sec" id="cut">قص الخلفية البيضاء</button></div>
+    <div class="cropModes"><button id="whole">الأصل</button><button id="cut">قص سريع</button><button id="smart">قص ذكي ✦</button></div>
+    <div id="cropHint" class="mut">السريع للخلفيات السادة. الذكي يعزل المنتج على جهازك ويحمّل النموذج عند أول استخدام فقط (١٥ م.ب).</div>
     <div class="row"><b class="grow">${esc(p.name)}</b><strong>${priceTag(p)}</strong></div>
     <div class="mut">${esc([p.brand,p.sku].filter(Boolean).join(' · '))}</div>
     <button class="btn sec" id="refreshOne">↻ تحديث هذا المنتج من سلة</button>
     <details><summary>تفاصيل المنتج والمواصفات</summary><p style="white-space:pre-line">${esc(p.description || p.subtitle || 'لا يوجد وصف')}</p>
     ${(p.specs||[]).map(x=>`<p>${esc(x.label)} ${esc(x.value)}</p>`).join('')}
     ${/^https:\/\//.test(p.url)?`<a href="${esc(p.url)}" target="_blank" rel="noopener">فتح في المتجر ↗</a>`:''}</details>
+   </section>
+   <section class="card"><b>ميزات المنتج للإعلان</b>
+    <div class="mut">أضف حتى ٤ ميزات. تظهر في الإعلان بدل المواصفات التلقائية، وتبقى محفوظة عند تحديث سلة.</div>
+    <div id="featureRows"></div>
+    <div class="btns"><button class="btn sec" id="addFeature">＋ ميزة</button><button class="btn" id="saveFeatures">حفظ الميزات</button></div>
    </section>
    <section class="card"><b>صور الإعلان</b>
     <div class="mut">اختر صورة للمعاينة ثم حدّد دورها. يمكنك حفظ رئيسية وثلاث صور إضافية بترتيب اختيارها.</div>
@@ -982,24 +985,65 @@ async function productDetails(p, list) {
    <button class="btn" id="single">${list.ids.includes(p.id)?'✓ في قائمة الإعلانات':'إضافة لقائمة الإعلانات'}</button>
    <button class="btn sec" id="instant">إنشاء إعلان الآن</button>`, 'products');
   const preview = $('#preview');
+  let featuresDirty=false;
+  const readFeatures=featureEditor(custom.specs || []);
+  $('#featureRows').oninput=()=>{featuresDirty=true;$('.stage').dataset.edited='1';};
+  async function saveFeatures() {
+    await putJSON(featurePath,{specs:readFeatures()});
+    featuresDirty=false;toast('تم حفظ ميزات المنتج');
+  }
+  action('#saveFeatures',saveFeatures);
+  const imageState = $('#imageState');
+  let previewTimer;
+  function display(x) {
+    const src=x.image || x.src;
+    if(preview.getAttribute('src')===src && !x.failed) return;
+    clearTimeout(previewTimer);
+    preview.hidden=true;
+    imageState.hidden=false;
+    imageState.textContent='جارٍ تحميل الصورة…';
+    preview.onload=()=>{
+      clearTimeout(previewTimer);
+      x.failed=false;preview.hidden=false;imageState.hidden=true;
+    };
+    preview.onerror=()=>{
+      clearTimeout(previewTimer);
+      x.failed=true;
+      const next=items.find(i=>!i.failed && i!==x);
+      if(next && preview.isConnected){current=next;draw();}
+      else imageState.textContent='تعذّر تحميل الصور، ارفع صورة من جهازك';
+    };
+    preview.src=src;
+    previewTimer=setTimeout(()=>{if(preview.isConnected && !preview.naturalWidth) preview.onerror();},6500);
+  }
   $('#refreshOne').onclick = () => refreshStore('product-'+p.id);
   watchJobs();
   function draw() {
     if (!preview.isConnected) return;
-    $('.stage').dataset.edited = dirty ? '1' : '';
+    $('.stage').dataset.edited = dirty || featuresDirty ? '1' : '';
     preview.parentElement.hidden = !current;
-    if (current) preview.src = current.image || current.src;
-    $('#cut').disabled = $('#whole').disabled = !current;
-    $('#thumbs').innerHTML = items.map((x,i)=>`<button data-img="${i}" class="${current===x?'active':''}"><img src="${esc(x.src)}" alt="صورة ${num(i+1)}"></button>`).join('');
+    if (current) display(current);
+    $('#cut').disabled = $('#whole').disabled = $('#smart').disabled = !current || working;
+    if ($('#thumbs').childElementCount !== items.length)
+      $('#thumbs').innerHTML = items.map((x,i)=>`<button data-img="${i}" class="${current===x?'active':''}"><img referrerpolicy="no-referrer" src="${esc(x.src)}" alt="صورة ${num(i+1)}" onerror="this.parentNode.hidden=true"></button>`).join('');
     $('#chosenPhotos').innerHTML = selected.map((x,i)=>`<button data-remove="${i}"><img src="${esc(x.image || x.src)}" alt="">${i?'ثانوية '+num(i):'الرئيسية'} ×</button>`).join('');
     $('#whole').classList.toggle('ok',!!current && !current.cut);
-    $('#cut').classList.toggle('ok',!!current?.cut);
-    $('#secondary').disabled = selected.includes(current) || !selected.length || selected.length>=4;
-    $('#primary').disabled = !current || selected.length===4 && !selected.includes(current);
-    $('#saveArt').disabled = !selected.length;
-    $('#single').disabled = list.ids.includes(p.id);
-    if ($('#single').disabled) $('#single').textContent='✓ في قائمة الإعلانات';
-    $$('[data-img]').forEach(b=>b.onclick=()=>{current=items[b.dataset.img];draw();});
+    $('#cut').classList.toggle('ok',current?.cut===true);
+    $('#smart').classList.toggle('ok',current?.cut==='ai');
+    $('#secondary').disabled = working || selected.includes(current) || !selected.length || selected.length>=4;
+    $('#primary').disabled = working || !current || selected.length===4 && !selected.includes(current);
+    $('#saveArt').disabled = !selected.length || working;
+    $('#instant').disabled=working;
+    $('#upload').disabled=working;
+    $('#restore').disabled=working;
+    $('#smart').textContent=working?'جارٍ القص…':'قص ذكي ✦';
+    $('#single').disabled = working || list.ids.includes(p.id);
+    if (list.ids.includes(p.id)) $('#single').textContent='✓ في قائمة الإعلانات';
+    $$('[data-img]').forEach(b=>{
+      b.classList.toggle('active',items[b.dataset.img]===current);
+      b.disabled=working;
+      b.onclick=()=>{current=items[b.dataset.img];draw();};
+    });
     $$('[data-remove]').forEach(b=>b.onclick=()=>{selected.splice(+b.dataset.remove,1);dirty=true;draw();});
   }
   function action(id,fn) {
@@ -1011,15 +1055,23 @@ async function productDetails(p, list) {
   }
   async function edit(cut) {
     const x = current;
-    if (!x) return;
+    if (!x || working) return;
+    working=true;draw();
+    const hint=$('#cropHint');
+    hint.textContent=cut==='ai'?'جارٍ عزل المنتج على جهازك…':'جارٍ تجهيز الصورة…';
     try { x.image = await photoFrame(x.src,cut); }
     catch (err) { if (err instanceof DOMException) throw Error('تعذر تحميل الأصل، ارفع الصورة من جهازك'); throw err; }
+    finally {working=false;hint.textContent='يمكنك الرجوع للأصل في أي وقت قبل الحفظ.';}
     x.cut = cut;
+    if(!preview.isConnected) return;
+    current=x;
+    hint.textContent=cut?'هذه نتيجة القص. احفظها لاستخدامها في الفيديو.':'الصورة الأصلية بدون قص';
     if (!selected.length) selected.push(x);
     if (selected.includes(x)) dirty=true;
   }
   action('#whole',()=>edit(false));
   action('#cut',()=>edit(true));
+  action('#smart',()=>edit('ai'));
   action('#primary',()=>{
     if (selected.includes(current)) selected.splice(selected.indexOf(current),1);
     selected.unshift(current); dirty=true;
@@ -1041,14 +1093,14 @@ async function productDetails(p, list) {
     const frames = [];
     for (const x of selected) {
       const image = x.image || await photoFrame(x.src,false);
-      frames.push({image, src:x.src.startsWith('https:') || x.cut ? x.src : null,cut:!!x.cut});
+      frames.push({image, src:x.src.startsWith('https:') || x.cut ? x.src : null,cut:x.cut || false});
     }
     await putJSON(path,{frames});
     dirty=false; toast('تم حفظ الصور');
   }
   action('#saveArt',save);
   action('#restore',async()=>{if(await ask('إزالة الاختيارات المحفوظة لهذا المنتج والعودة لصور سلة؟','استعادة')) {await putJSON(path,{frames:[]}); await productsPage(p.id);}});
-  action('#single',async()=>{if(dirty) await save(); await queueProducts([p.id]); list.ids.push(p.id);});
-  action('#instant',async()=>{if(dirty) await save(); await dispatch('make_product',p.id);toast('بدأ التحقق من المخزون وتجهيز الإعلان');});
+  action('#single',async()=>{if(featuresDirty) await saveFeatures(); if(dirty) await save(); await queueProducts([p.id]); list.ids.push(p.id);});
+  action('#instant',async()=>{if(featuresDirty) await saveFeatures(); if(dirty) await save(); await dispatch('make_product',p.id);toast('بدأ التحقق من المخزون وتجهيز الإعلان');});
   draw();
 }

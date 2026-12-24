@@ -131,3 +131,15 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .photo{display:grid;place-items:center;color:#5045ae;font-size:12px;font-weight:700}
 .photo img{position:absolute;inset:0}
 .sheet .in{background:var(--s1)}
+.featureRow{display:grid;grid-template-columns:1fr 1.3fr 32px;gap:6px;margin-bottom:8px}
+.featureRow input{min-width:0;padding:10px}
+.featureRow button{font-size:22px;color:var(--bad)}
+.cropModes{display:flex;gap:4px;background:var(--s2);border-radius:15px;padding:4px}
+.cropModes button{flex:1;padding:10px 2px;font-weight:800;font-size:14px;border:none;background:none;border-radius:12px}
+.cropModes .ok{background:var(--acc);color:white}
+.stage{display:grid;place-items:center;color:white;position:relative}
+.stage img{position:absolute;inset:4%;width:92%;height:92%}
+.skeleton,.loadingText{background:var(--s2);border-radius:18px;padding:12px;color:var(--mut)}
+.skeleton{height:245px}
+@media(prefers-reduced-motion:no-preference){.skeleton,.loadingText{animation:pulseLoad 1.5s infinite alternate}}
+@keyframes pulseLoad{to{opacity:.48}}
