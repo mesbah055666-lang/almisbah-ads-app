@@ -19,7 +19,7 @@ async function libAds() {     // full ad templates from the creative library (li
 }
 const STATUS = { new: ['جديد', ''], making: ['قيد التجهيز', 'warn'], ready: ['بانتظار موافقتك', 'warn'], approved: ['تمت الموافقة', 'ok'],
   publishing: ['جارٍ النشر', 'warn'], published: ['منشور', 'ok'], failed: ['تعذّر', 'bad'], skipped: ['فات موعده', 'bad'] };
-const ACTION_AR = { voices: 'تحديث قائمة الأصوات', add_text: 'إعلان من نص', diag: 'فحص الخدمات', lib_index: 'تحديث فهرس المكتبة', remix: 'تغيير الموسيقى', push_setup: 'تجهيز الإشعارات', push_test: 'إشعار تجريبي', oauth: 'إكمال الربط', sync: 'تحديث المنتجات من سلة', add_url: 'إعلان من رابط', make: 'إنشاء الإعلان', redo: 'إعادة إنشاء الإعلان', make_product: 'إنشاء إعلان لمنتج',
+const ACTION_AR = { revoice: "تسجيل التعليق الصوتي", voices: 'تحديث قائمة الأصوات', add_text: 'إعلان من نص', diag: 'فحص الخدمات', lib_index: 'تحديث فهرس المكتبة', remix: 'تغيير الموسيقى', push_setup: 'تجهيز الإشعارات', push_test: 'إشعار تجريبي', oauth: 'إكمال الربط', sync: 'تحديث المنتجات من سلة', add_url: 'إعلان من رابط', make: 'إنشاء الإعلان', redo: 'إعادة إنشاء الإعلان', make_product: 'إنشاء إعلان لمنتج',
   prepare: 'تجهيز إعلان الموعد', publish: 'النشر على سناب', remind: 'تذكير', expire: 'موعد فائت', tick: 'فحص المواعيد', check: 'فحص المواعيد' };
 
 // ------------------------------------------------------------------ appearance (saved on this device)
@@ -255,7 +255,7 @@ function setupPage() {
 
 async function homePage() {
   paint(hero('المصباح إعلانات', 'جارٍ التجهيز والتحميل…'), 'home');
-  const [s, st, q] = await Promise.all([settings(true), getJSON('state.json', { slots: {} }), getJSON('queue.json', { items: [] })]);
+  const [s, st, q, selection] = await Promise.all([settings(true), getJSON('state.json', { slots: {} }), getJSON('queue.json', { items: [] }), getJSON('selection.json', {ids:[]})]);
   const slots = nextSlots(s, 3);
   const metas = await Promise.all(slots.map(x => { const a = (st.slots || {})[x.key]; return a && !['none', 'missed'].includes(a) ? getJSON(`ads/${a}/meta.json`) : null; }));
   const pub = Object.keys(st.history || {}).length;
@@ -270,7 +270,7 @@ async function homePage() {
     html += '</div>';
   });
   if (!slots.length) html += '<div class="card"><b>لا توجد مواعيد نشر</b><a class="btn" href="#settings">تحديد المواعيد</a></div>';
-  html += `<div class="card"><div class="row"><div class="grow"><b>${num(pub)}</b> <span class="mut">منتج أُعلن عنه</span></div><div><b>${num((q.items || []).length)}</b> <span class="mut">في القائمة</span></div></div>
+  html += `<div class="card"><div class="row"><div class="grow"><b>${num(pub)}</b> <span class="mut">منتج أُعلن عنه</span></div><div><b>${num((q.items || []).length + selection.ids.length)}</b> <span class="mut">في القائمة</span></div></div>
     ${(s.categories || []).length ? '' : '<div class="mut">لم تُحدَّد تصنيفات للإعلان بعد. </div><a class="btn sec" href="#products">اختيار التصنيفات</a>'}</div>`;
   if (!NATIVE() && pushOK() && localStorage.getItem('misbah_push') === null) html += `<a class="card" href="#settings" style="flex-direction:row;align-items:center"><b class="grow">🔔 فعّل الإشعارات ليصلك تنبيه عند جاهزية كل إعلان</b><span class="chip">فعّل</span></a>`;
   paint(html, 'home'); watchJobs();
@@ -299,6 +299,7 @@ async function adPage(aid) {
   paint(hero('الإعلان', 'جارٍ التحميل…'), 'ads');
   const m = await getJSON(`ads/${aid}/meta.json`);
   if (!m) return paint(hero('الإعلان', '') + '<div class="empty">لم يُعثر على الإعلان</div>', 'ads');
+  if (VID[aid]) { URL.revokeObjectURL(VID[aid]); delete VID[aid]; }
   const sc = m.script || {}, vo = sc.vo || {};
   const canVid = ['ready', 'approved', 'published', 'failed', 'skipped', 'publishing'].includes(m.status) && m.total;
   paint(hero(m.product.name.slice(0, 60), `${chip(m.status)} ${m.slot ? ' · موعده ' + esc(m.slot) : ''}`) + `<div id="jobs"></div>
@@ -309,6 +310,10 @@ async function adPage(aid) {
    <div class="card">
     ${m.status === 'ready' ? '<button class="btn ok" id="ok">موافقة، والنشر في الموعد</button>' : ''}
     ${m.status === 'approved' && s0().mode !== 'auto' ? '<button class="btn sec" id="unok">إلغاء الموافقة</button>' : ''}
+    ${canVid && ['ready','approved'].includes(m.status) && m.scenes && vo.hook ? `<details><summary>إعادة تسجيل الصوت فقط</summary>
+      <p class="mut">عدّل النطق أو أضف التشكيل عند الحاجة. تبقى الصورة والتوقيت كما هي، ويستهلك التسجيل رصيد مزوّد الصوت.</p>
+      ${['hook','hero','specs','price','cta'].map(k=>vo[k]?`<textarea data-line="${k}" maxlength="1000">${esc(vo[k])}</textarea>`:'').join('')}
+      <button class="btn" id="revoice">إعادة تسجيل الصوت فقط</button></details>`:''}
     <div class="btns">${m.status !== 'published' ? '<button class="btn sec" id="redo">إعادة الإنشاء بملاحظة</button><button class="btn" id="now">النشر الآن</button>' : ''}</div>
     ${m.snap ? `<div class="kv"><b>سناب</b><span>${m.snap.spotlight_id ? 'سبوتلايت: ' + esc(m.snap.spotlight_status || 'SUBMITTED') : ''} ${m.snap.story_id ? '· القصة ✓' : ''}</span></div>` : ''}
    </div>
@@ -339,6 +344,16 @@ async function adPage(aid) {
     const a = document.createElement('a'); a.href = u; a.download = name; a.click();
   });
   if ($('#mus')) tracks().then(list => { $('#mus').innerHTML = '<option value="ai">تأليف موسيقى جديدة بالذكاء الاصطناعي</option><option value="beat">إيقاع تلقائي مجاني</option><option value="none">بدون موسيقى</option>' + list.map(t => `<option value="${esc(t.name)}" ${t.name === m.music_used ? 'selected' : ''}>${esc(t.name)}</option>`).join(''); }).catch(() => {});
+  on('revoice', async () => {
+    const legacy = !!m.music_used && !m.music_stem;
+    if (legacy && !await ask('لا يوجد مسار موسيقى منفصل لهذا الإعلان القديم. هل تتابع بالصوت الجديد والمؤثرات فقط؟','متابعة بدون موسيقى')) return;
+    const lines = Object.fromEntries($$('[data-line]').map(t=>[t.dataset.line,t.value.trim()]));
+    if (Object.values(lines).some(t=>!t)) return toast('أكمل نص كل مشهد',1);
+    try {
+      await dispatch('revoice', aid, JSON.stringify({lines,version:m.version,allowSilentMusic:legacy}));
+      toast('جارٍ تسجيل الصوت بنفس توقيت المشاهد');
+    } catch(err) { toast(err.message,1); }
+  });
   on('remix', async () => { await dispatch('remix', aid, $('#mus').value || 'none'); toast('جارٍ تغيير الموسيقى، وسيصلك إشعار عند الانتهاء'); });
   on('savecap', async () => { const c = $('#cap').value.trim(); await updJSON(`ads/${aid}/meta.json`, x => { x.caption = c; }); toast('تم الحفظ'); });
   on('redo', async () => {
@@ -354,37 +369,166 @@ async function adPage(aid) {
 }
 const s0 = () => S || {};
 
-async function productsPage() {
-  paint(hero('المنتجات', 'جارٍ التحميل…'), 'products');
-  const [s, c] = await Promise.all([settings(true), getJSON('catalog.json', { categories: [], products: {} })]);
-  const chosen = new Set(s.categories || []);
-  const prods = Object.values(c.products || {});
-  const count = id => prods.filter(p => (p.categories || []).includes(id)).length;
-  const kids = p => c.categories.filter(x => x.parent === p);
-  const tree = (p, depth) => kids(p).map(x => `<label class="cat" style="padding-right:${4 + depth * 22}px"><input type="checkbox" value="${esc(x.id)}" ${chosen.has(x.id) ? 'checked' : ''}><span class="grow">${esc(x.name)}</span>${chosen.has(x.id) ? `<span class="chip">${num(count(x.id))}</span>` : ''}</label>` + tree(x.id, depth + 1)).join('');
-  paint(hero('المنتجات', c.synced ? 'آخر تحديث من سلة ' + new Date(c.synced).toLocaleString('ar-SA', { dateStyle: 'short', timeStyle: 'short' }) : 'لم تُحدَّث من سلة بعد') + `<div id="jobs"></div>
+const browse = { query: '', category: '', filter: '', limit: 24, picked: new Set(), y: 0 };
+const stock = p => p.status === 'sale' && (p.unlimited || Number(p.quantity) > 0);
+const priceTag = p => p.price == null ? 'السعر غير محدد' : num(p.price) + ' ر.س';
+function photos(p) {
+  const urls = (p.images || []).filter(u => /^https:\/\//i.test(u));
+  return [...new Set(urls.filter(u => !u.includes('-thumbnail.') || !urls.includes(u.replace('-thumbnail.', '-standard.'))))];
+}
+
+async function productsPage(id) {
+  paint(hero('متجر الإعلانات', 'جارٍ التحميل…'), 'products');
+  const [s, c, list, usage] = await Promise.all([settings(true), getJSON('catalog.json', { categories: [], products: {} }),
+    getJSON('selection.json', {ids: []}), getJSON('salla-usage.json', {})]);
+  if (id && Object.hasOwn(c.products,id)) return productDetails(c.products[id], list);
+  const pending = new Set(list.ids);
+  const chosen = new Set((s.categories || []).map(String));
+  const products = Object.values(c.products);
+  const categories = new Map(c.categories.map(x => [String(x.id), x]));
+  const groups = new Map();
+  const paths = new Map();
+  for (const x of categories.values()) {
+    const parent = categories.has(x.parent) ? x.parent : '';
+    if (!groups.has(parent)) groups.set(parent, []);
+    groups.get(parent).push(x);
+  }
+  const counts = new Map();
+  for (const p of products) {
+    const ids = new Set();
+    for (let cid of p.categories || []) {
+      while (cid && !ids.has(cid)) {
+        ids.add(cid);
+        cid = categories.get(cid)?.parent;
+      }
+    }
+    paths.set(p.id, ids);
+    ids.forEach(cid => counts.set(cid, (counts.get(cid) || 0) + 1));
+  }
+  const options = [];
+  function tree(parent, depth = 0) {
+    return (groups.get(parent) || []).map(x => {
+      const count = num(counts.get(x.id));
+      options.push(`<option value="${esc(x.id)}">${'— '.repeat(depth)}${esc(x.name)} (${count})</option>`);
+      const row = `<label class="cat"><input type="checkbox" value="${esc(x.id)}" ${chosen.has(x.id) ? 'checked' : ''}><span class="grow">${esc(x.name)}</span><span class="chip">${count}</span></label>`;
+      return groups.has(x.id) ? `<details class="branch" open><summary>${esc(x.name)} · ${num(groups.get(x.id).length)} فروع</summary>${row}<div>${tree(x.id, depth + 1)}</div></details>` : row;
+    }).join('');
+  }
+  const branches = tree('');
+  const month = new Date().toISOString().slice(0, 7);
+  paint(hero('متجر الإعلانات', num(products.length) + ' منتج من سلة' + (c.synced ? '  ·  آخر تحديث ' + new Date(c.synced).toLocaleDateString('ar-SA') : '')) + `
+   <div id="jobs"></div>
+   <div class="shopTools">
+    <input type="text" id="find" placeholder="ابحث باسم المنتج أو رمزه…" value="${esc(browse.query)}">
+    <div class="row"><select class="grow" id="category"><option value="">كل التصنيفات</option>${options.join('')}</select><button class="btn sec compact" id="sync">↻ تحديث سلة</button></div>
+    <div class="rail">${[['','الكل'],['stock','المتوفر'],['fresh','بدون إعلان'],['list','قائمتي · '+num(pending.size)],['chosen','المحددة']].map(([v,t])=>`<button data-filter="${v}">${t}</button>`).join('')}</div>
+   </div>
+   <details class="card folders"><summary>تصنيفات الإعلانات <span class="chip">${num(chosen.size)} مختارة</span></summary>
+    <p class="mut">اختيار التصنيف يشمل كل فروعه في المواعيد المتكررة. لاختيار فرع فقط، أزل اختيار التصنيف الرئيسي.</p>
+    ${branches || 'حدّث من سلة لجلب التصنيفات.'}
+    <button class="btn" id="savecats">حفظ التصنيفات</button></details>
+   <div class="row"><b id="result" class="grow"></b><button id="all" class="linkBtn">تحديد النتائج</button></div>
+   <div class="tiles" id="tiles"></div><button class="btn sec" id="more">عرض المزيد</button>
+   <div class="basket" hidden><button id="enqueue" class="btn"></button><button id="clear" class="linkBtn">إلغاء</button></div>
+   <div class="mut">طلبات المحرك المسجّلة هذا الشهر · ${num(usage.month === month ? usage.count : 0)} من ١٠٬٠٠٠</div>
+   <details><summary>إعلان من رابط أو نص</summary>
    <div class="card"><b>إعلان من رابط منتج</b><input type="url" id="url" placeholder="https://bluem.co/ar/…" dir="ltr"><button class="btn" id="addurl">إنشاء إعلان له</button><div class="mut small">يُجهَّز ويوضع في مقدمة القائمة للموعد القادم.</div></div>
    <div class="card"><b>إعلان من نص</b><div class="mut small">اكتب رسالتك (عرض، إعلان، مناسبة، خبر للعملاء)، ويحوّلها المحرك إلى إعلان فيديو بالتعليق الصوتي والتصميم. لا يلزم وجود منتج.</div>
     <textarea id="adtext" rows="4" placeholder="مثال: عروض نهاية السنة&#10;خصم ٢٥٪ على جميع الجوالات&#10;توصيل مجاني داخل ضباء"></textarea>
     <input type="url" id="adimg" placeholder="رابط صورة (اختياري) — بدونها يُستخدم شعار المتجر" dir="ltr">
     <button class="btn" id="addtext">إنشاء إعلان من النص</button></div>
-   <div class="card"><div class="row"><b class="grow">التصنيفات المشمولة بالإعلانات</b><button class="btn sec" id="sync" style="width:auto">تحديث من سلة</button></div>
-    ${c.categories.length ? `<div>${tree(null, 0)}</div><button class="btn" id="savecats">حفظ الاختيار</button>` : '<div class="mut">اضغط «تحديث من سلة» لجلب تصنيفاتك. يتطلب ذلك إتمام ربط سلة (راجع دليل الإعداد).</div>'}</div>
-   ${prods.length ? `<h2>منتجات التصنيفات المختارة (${num(prods.length)})</h2><div class="card list">${prods.sort((a, b) => (a.last_ad || '').localeCompare(b.last_ad || '')).slice(0, 60).map(p => `
-     <div class="item"><div class="grow"><div class="ttl">${esc(p.name)}</div><div class="mut small">${p.price ? num(p.price) + ' ر.س' : ''} · ${p.last_ad ? 'آخر إعلان ' + esc(p.last_ad.slice(0, 10)) : 'لم يُعلن عنه'}${p.status !== 'sale' || p.quantity === 0 ? ' · <span style="color:var(--bad)">غير متوفر</span>' : ''}</div></div>
-     <button class="btn sec" style="width:auto;padding:10px 12px" data-mk="${esc(p.id)}">إعلان</button></div>`).join('')}</div>` : ''}`, 'products');
+   </details>`, 'products');
   watchJobs();
+  $('#category').value = browse.category;
+  const picked = browse.picked;
+  let results;
+  function basket() {
+    $('.basket').hidden = !picked.size;
+    $('#enqueue').textContent = 'إضافة إلى قائمة الإعلانات · ' + num(picked.size);
+    $$('[data-check]').forEach(el => el.checked = picked.has(el.dataset.check));
+  }
+  function grid(reset = true) {
+    if (reset) browse.limit = 24;
+    const q = browse.query.trim().toLowerCase();
+    const f = browse.filter;
+    $$('[data-filter]').forEach(b => b.classList.toggle('active', b.dataset.filter === f));
+    results = products.filter(p => (!browse.category || paths.get(p.id).has(browse.category))
+      && (!q || [p.name,p.id,p.sku,p.brand].join(' ').toLowerCase().includes(q))
+      && (!f || (f === 'stock' && stock(p)) || (f === 'fresh' && !p.last_ad && !p.last_made)
+        || (f === 'list' && pending.has(p.id)) || (f === 'chosen' && picked.has(p.id))));
+    if (f === 'list') {
+      const order = new Map(list.ids.map((pid,i)=>[pid,i]));
+      results.sort((a,b)=>order.get(a.id)-order.get(b.id));
+    }
+    $('#result').textContent = num(results.length) + ' منتج';
+    $('#tiles').innerHTML = results.slice(0,browse.limit).map(p => `
+      <article class="tile">
+       <label class="pick"><input type="checkbox" aria-label="تحديد ${esc(p.name)}" data-check="${esc(p.id)}"></label>
+       <a href="#products/${encodeURIComponent(p.id)}">
+        <div class="photo"><img loading="lazy" src="${esc(photos(p)[0] || 'icon-192.png')}" alt="" onerror="this.onerror=null;this.src='icon-192.png'">
+        <span class="chip ${stock(p)?'ok':'bad'}">${stock(p)?'متوفر':'غير متوفر'}</span></div>
+        <b dir="auto">${esc(p.name)}</b><strong>${priceTag(p)}</strong>
+        <small>${pending.has(p.id)?'✓ في القائمة':p.last_ad?'آخر نشر '+esc(p.last_ad.slice(0,10)):p.last_made?'تم التجهيز':'لم يُعلن عنه'}</small>
+       </a>${f==='list'?'<button class="linkBtn" data-drop="'+esc(p.id)+'">إزالة من القائمة</button>':''}
+      </article>`).join('') || '<p class="mut">لا توجد منتجات مطابقة. جرّب تغيير البحث أو التصنيف.</p>';
+    $('#more').hidden = results.length <= browse.limit;
+    basket();
+  }
+  $('#tiles').onchange = e => {
+    const pid = e.target.dataset.check;
+    if (e.target.checked) picked.add(pid); else picked.delete(pid);
+    browse.filter === 'chosen' ? grid(false) : basket();
+  };
+  $('#tiles').onclick = async e => {
+    browse.y = window.scrollY;
+    const pid = e.target.dataset.drop;
+    if (pid) {
+      await updJSON('selection.json', x => { x.ids = x.ids.filter(i=>i!==pid); });
+      pending.delete(pid); list.ids = [...pending];
+      $('[data-filter=list]').textContent = 'قائمتي · '+num(pending.size);
+      grid(false);
+    }
+  };
+  $('#find').oninput = e => { browse.query = e.target.value; grid(); };
+  $('#category').onchange = e => { browse.category = e.target.value; grid(); };
+  $$('[data-filter]').forEach(b => b.onclick = () => {
+    browse.filter = b.dataset.filter;
+    if (['list','chosen',''].includes(browse.filter)) {
+      browse.query = $('#find').value = browse.category = $('#category').value = '';
+    }
+    grid();
+  });
+  $('#more').onclick = () => { browse.limit += 24; grid(false); };
+  $('#all').onclick = () => { results.forEach(p=>picked.add(p.id)); basket(); };
+  $('#clear').onclick = () => { picked.clear(); grid(false); };
+  $('#enqueue').onclick = async e => {
+    e.target.disabled = true;
+    try {
+      await queueProducts([...picked]); picked.clear(); browse.filter = 'list';
+      browse.query = browse.category = ''; await productsPage();
+    } catch(err) { toast(err.message,1); } finally { e.target.disabled = false; }
+  };
+  $('#savecats').onclick = async () => {
+    const ids = $$('.folders input:checked').map(x => x.value);
+    await updJSON('settings.json', x => { x.categories = ids; }); S = null;
+    $('.folders summary .chip').textContent = num(ids.length)+' مختارة';
+    $('.folders').open = false; toast('تم حفظ تصنيفات الإعلانات');
+  };
+  grid(false);
+  window.scrollTo(0,browse.y); browse.y = 0;
   $('#addtext').onclick = async () => { const t = $('#adtext').value.trim(), im = $('#adimg').value.trim(); if (t.length < 3) return toast('يرجى كتابة نص الإعلان', 1); if (im && !/^https?:\/\//.test(im)) return toast('رابط الصورة غير صحيح', 1);
     const arg = JSON.stringify({ text: t, image: im }); if (arg.length > 60000) return toast('النص طويل جداً', 1);
     await dispatch('add_text', '', arg); $('#adtext').value = ''; $('#adimg').value = ''; toast('بدأ تجهيز الإعلان، وسيصلك إشعار عند الانتهاء'); };
   $('#addurl').onclick = async () => { const u = $('#url').value.trim(); if (!/^https?:\/\//.test(u)) return toast('يرجى لصق رابط المنتج كاملاً', 1); await dispatch('add_url', '', u); $('#url').value = ''; toast('بدأ تجهيز الإعلان، وسيصلك إشعار عند الانتهاء'); };
-  $('#sync').onclick = async () => { await dispatch('sync'); toast('جارٍ التحديث من سلة، ويستغرق قرابة دقيقة'); };
-  if ($('#savecats')) $('#savecats').onclick = async () => {
-    const ids = $$('.cat input:checked').map(x => x.value);
-    await updJSON('settings.json', x => { x.categories = ids; }); S = null;
-    await dispatch('sync'); toast('تم الحفظ، وجارٍ جلب المنتجات');
+  $('#sync').onclick = async () => {
+    try { await dispatch('sync'); toast('جارٍ تحديث كتالوج المتجر من سلة'); }
+    catch(err) { toast(err.message,1); }
   };
-  $$('[data-mk]').forEach(b => b.onclick = async () => { b.disabled = true; await dispatch('make_product', b.dataset.mk); toast('جارٍ تجهيز إعلانه ووضعه في مقدمة القائمة'); });
+}
+
+async function queueProducts(ids) {
+  await updJSON('selection.json', x => { x.ids = [...new Set([...(x.ids || []), ...ids])]; });
+  toast('تمت الإضافة للمواعيد القادمة حسب ترتيب الاختيار');
 }
 
 async function settingsPage() {
@@ -423,7 +567,7 @@ async function settingsPage() {
    <div class="card">
     <b>الترتيب</b>${seg('order', s.order, [['rotate', 'بالترتيب'], ['random', 'عشوائي']])}
     <label class="f">عدم تكرار المنتج نفسه قبل (يوم)<input type="number" id="repeat_after_days" min="1" value="${esc(s.repeat_after_days || 30)}"></label>
-    ${sw('skip_out_of_stock', 'تجاهل المنتجات النافدة', s.skip_out_of_stock !== false)}
+    <div class="mut">يتم التحقق من المخزون قبل التجهيز وتجاوز المنتج النافد تلقائيًا.</div>
    </div>
    <h2>القوالب والتنويع</h2>
    <div class="card">
@@ -589,7 +733,7 @@ async function settingsPage() {
         x.mix_rate = Number($('#mix_rate').value); x.legacy_share = Number($('#legacy_share').value); x.industry = $('#industry').value; x.ai_compose = $('#ai_compose').checked;
         ['salla_client_id', 'snap_client_id', 'snap_profile_id', 'eleven_model', 'lahajati_dialect_id', 'lahajati_performance_id', 'claude_model', 'brand', 'store_url', 'cta', 'delivery_note'].forEach(k => x[k] = $('#' + k).value.trim());
         ['prep_hours', 'repeat_after_days', 'music_volume'].forEach(k => x[k] = Number($('#' + k).value) || x[k]);
-        ['paused', 'skip_out_of_stock', 'tamara', 'sfx', 'transitions'].forEach(k => x[k] = $('#' + k).checked);
+        ['paused', 'tamara', 'sfx', 'transitions'].forEach(k => x[k] = $('#' + k).checked);
         const tp = $$('.tplc:checked').map(c => c.value); x.templates = tp.length ? tp : TPL.map(z => z[0]);
         const ft = $('input[name=fixedtrack]:checked'); if (ft) x.music_track = ft.value;
         x.hashtags = $('#hashtags').value.split(/\s+/).filter(Boolean).map(h => h.startsWith('#') ? h : '#' + h);
@@ -721,6 +865,7 @@ async function route() {
   }
   try {
     if (page === 'ad' && id) return await adPage(id);
+    if (page === 'products') return await productsPage(id);
     return await ({ home: homePage, ads: adsPage, products: productsPage, settings: settingsPage, setup: setupPage }[page] || homePage)();
   } catch (e) {
     paint(hero('المصباح إعلانات', '') + `<div class="card"><b>تعذّرت قراءة البيانات</b><div class="mut">${esc(e.message)}</div><button class="btn" onclick="route()">إعادة المحاولة</button></div>`, page);
@@ -729,3 +874,134 @@ async function route() {
 window.addEventListener('hashchange', route);
 window.addEventListener('DOMContentLoaded', route);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+// Remove only near-white pixels connected to the outside. The exact preview is saved.
+async function photoFrame(src, cut) {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.src = src;
+  await img.decode();
+  const canvas = document.createElement('canvas');
+  const scale = Math.min(1, 1200 / Math.max(img.width, img.height));
+  const w = canvas.width = Math.max(1, Math.round(img.width * scale));
+  const h = canvas.height = Math.max(1, Math.round(img.height * scale));
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img,0,0,w,h);
+  if (cut) {
+    const pixels = ctx.getImageData(0,0,w,h), data = pixels.data;
+    const seen = new Uint8Array(w*h), queue = new Int32Array(w*h);
+    let n = 0;
+    function visit(i) {
+      if (seen[i]) return;
+      seen[i] = 1;
+      const j = i*4;
+      if (data[j+3] && Math.min(data[j],data[j+1],data[j+2]) < 241) return;
+      data[j+3] = 0;
+      queue[n++] = i;
+    }
+    for (let i=0;i<w;i++) { visit(i); visit(w*(h-1)+i); }
+    for (let i=0;i<h;i++) { visit(i*w); visit(i*w+w-1); }
+    for (let k=0;k<n;k++) {
+      const i=queue[k];
+      if (i%w) visit(i-1);
+      if (i%w<w-1) visit(i+1);
+      if (i>=w) visit(i-w);
+      if (i<w*(h-1)) visit(i+w);
+    }
+    if (n>w*h*.96) throw Error('خلفية الصورة تشبه المنتج. استخدم الصورة كاملة.');
+    ctx.putImageData(pixels,0,0);
+  }
+  return canvas.toDataURL('image/webp',.96);
+}
+
+async function productDetails(p, list) {
+  const path = 'art/'+p.id+'.json';
+  const saved = await getJSONfresh(path, {});
+  const sources = photos(p);
+  const items = (saved.frames || []).map(f=>({src:f.src || f.image, image:f.image, cut:f.cut}));
+  const selected = [...items];
+  for (const src of sources) if (!items.some(i=>i.src===src)) items.push({src});
+  let current = items[0], dirty = false;
+  const back = '<a href="#products">‹ كل المنتجات</a>';
+  paint(`<div class="row detailTop">${back}<span class="chip ${stock(p)?'ok':'bad'}">${stock(p)?p.unlimited?'متوفر':'المخزون · '+num(p.quantity):'غير متوفر'}</span></div>
+   <section class="card">
+    <div class="stage"><img id="preview" alt="معاينة صورة الإعلان"></div>
+    <div class="rail" id="thumbs"></div>
+    <div class="row"><b class="grow">${esc(p.name)}</b><strong>${priceTag(p)}</strong></div>
+    <div class="mut">${esc([p.brand,p.sku].filter(Boolean).join(' · '))}</div>
+    <details><summary>تفاصيل المنتج والمواصفات</summary><p style="white-space:pre-line">${esc(p.description || p.subtitle || 'لا يوجد وصف')}</p>
+    ${(p.specs||[]).map(x=>`<p>${esc(x.label)} ${esc(x.value)}</p>`).join('')}
+    ${/^https:\/\//.test(p.url)?`<a href="${esc(p.url)}" target="_blank" rel="noopener">فتح في المتجر ↗</a>`:''}</details>
+   </section>
+   <section class="card"><b>صور الإعلان</b>
+    <div class="mut">اختر صورة للمعاينة ثم حدّد دورها. يمكنك حفظ رئيسية وثلاث صور إضافية بترتيب اختيارها.</div>
+    <div class="btns"><button class="btn sec" id="whole">صورة كاملة</button><button class="btn sec" id="cut">قص الخلفية البيضاء</button></div>
+    <div class="btns"><button class="btn" id="primary">اجعلها الرئيسية</button><button class="btn sec" id="secondary">إضافة ثانوية</button></div>
+    <label class="btn sec">＋ رفع صورة من الجهاز<input hidden type="file" accept="image/*" id="upload"></label>
+    <div id="chosenPhotos" class="rail"></div>
+    <div class="mut">تُستخدم المعاينة المحفوظة كما هي. الصور المحفوظة في مستودع عام يمكن لأي شخص رؤيتها.</div>
+    <button class="btn" id="saveArt">حفظ صور الإعلان</button>
+    <button class="linkBtn" id="restore">استعادة صور سلة والقص التلقائي</button>
+   </section>
+   <button class="btn" id="single">${list.ids.includes(p.id)?'✓ في قائمة الإعلانات':'إضافة لقائمة الإعلانات'}</button>
+   <button class="btn sec" id="instant">إنشاء إعلان الآن</button>`, 'products');
+  function draw() {
+    if (!$('#preview') || !$('#preview').isConnected) return;
+    $('#preview').src = current?.image || current?.src || 'icon-192.png';
+    $('#thumbs').innerHTML = items.map((x,i)=>`<button data-img="${i}" class="${current===x?'active':''}"><img src="${esc(x.src)}" alt="صورة ${num(i+1)}"></button>`).join('');
+    $('#chosenPhotos').innerHTML = selected.map((x,i)=>`<button data-remove="${i}"><img src="${esc(x.image || x.src)}" alt="">${i?'ثانوية '+num(i):'الرئيسية'} ×</button>`).join('');
+    $('#whole').classList.toggle('ok',!!current && !current.cut);
+    $('#cut').classList.toggle('ok',!!current?.cut);
+    $('#secondary').disabled = selected.includes(current) || !selected.length || selected.length>=4;
+    $('#primary').disabled = !current || selected.length===4 && !selected.includes(current);
+    $('#saveArt').disabled = !selected.length;
+    $('#single').disabled = list.ids.includes(p.id);
+    $$('[data-img]').forEach(b=>b.onclick=()=>{current=items[b.dataset.img];draw();});
+    $$('[data-remove]').forEach(b=>b.onclick=()=>{selected.splice(+b.dataset.remove,1);dirty=true;draw();});
+  }
+  function action(id,fn) {
+    $(id).onclick = async e => {
+      const b = e.currentTarget; b.disabled = true;
+      try { await fn(); } catch(err) { toast(err.message || 'تعذرت قراءة الصورة، جرّب رفعها من جهازك',1); }
+      finally { b.disabled=false; if (b.isConnected) draw(); }
+    };
+  }
+  async function edit(cut) {
+    const x = current;
+    if (!x) return;
+    x.image = await photoFrame(x.src,cut);
+    x.cut = cut;
+    if (selected.includes(x)) dirty=true;
+  }
+  action('#whole',()=>edit(false));
+  action('#cut',()=>edit(true));
+  action('#primary',()=>{
+    if (selected.includes(current)) selected.splice(selected.indexOf(current),1);
+    selected.unshift(current); dirty=true;
+  });
+  action('#secondary',()=>{selected.push(current);dirty=true;});
+  $('#upload').onchange = async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    try {
+      current={src:await photoFrame(url,false)};
+      items.push(current); draw(); toast('اختر دور الصورة ثم احفظ');
+    } catch { toast('تعذّرت قراءة الصورة',1); }
+    finally { URL.revokeObjectURL(url); e.target.value=''; }
+  };
+  async function save() {
+    const frames = [];
+    for (const x of selected) {
+      const image = x.image || await photoFrame(x.src,false);
+      frames.push({image, src:x.src.startsWith('https:') || x.cut ? x.src : null,cut:!!x.cut});
+    }
+    await putJSON(path,{frames});
+    dirty=false; toast('تم حفظ الصور');
+  }
+  action('#saveArt',save);
+  action('#restore',async()=>{if(await ask('إزالة الاختيارات المحفوظة لهذا المنتج والعودة لصور سلة؟','استعادة')) {await putJSON(path,{frames:[]}); await productsPage(p.id);}});
+  action('#single',async()=>{if(dirty) await save(); await queueProducts([p.id]); list.ids.push(p.id);});
+  action('#instant',async()=>{if(dirty) await save(); await dispatch('make_product',p.id);toast('بدأ التحقق من المخزون وتجهيز الإعلان');});
+  draw();
+}
