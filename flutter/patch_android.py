@@ -129,6 +129,8 @@ class NoticeWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
         val repo = prefs.getString("repo", "") ?: ""
         val token = prefs.getString("token", "") ?: ""
         if (owner.isEmpty() || repo.isEmpty() || token.isEmpty()) return Result.success()
+        // A failed schedule check must not prevent notice delivery.
+        try {{ ScheduleCheck.check(owner, repo, token, prefs) }} catch (_: Exception) {{ }}
         return try {{
             val c = URL("https://api.github.com/repos/$owner/$repo/contents/data/notices.json?ref=main").openConnection() as HttpURLConnection
             c.setRequestProperty("Authorization", "Bearer $token")
@@ -175,6 +177,8 @@ class NoticeWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
     }}
 }}
 ''')
+    with open('ScheduleCheck.kt', encoding='utf-8') as src, open(os.path.join(folder, 'ScheduleCheck.kt'), 'w', encoding='utf-8') as dst:
+        dst.write(f'package {pkg}\n\n' + src.read())
     print('Kotlin written in', folder)
 
 # ---- app icon: adaptive layers from assets/icon.png
