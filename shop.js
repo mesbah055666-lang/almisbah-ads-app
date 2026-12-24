@@ -89,7 +89,7 @@ function watchCards(tiles, catalog) {
   return observer;
 }
 
-function featureEditor(initial) {
+function featureEditor(initial, initialText) {
   const rows = $('#featureRows'), add = $('#addFeature');
   function insert(spec={}) {
     if (rows.childElementCount>=4) return;
@@ -102,6 +102,20 @@ function featureEditor(initial) {
     rows.append(row);
     add.disabled=rows.childElementCount>=4;
   }
+  const text=$('#featureText');
+  text.value=initialText || '';
+  text.oninput=()=>rows.dispatchEvent(new Event('input'));
+  $('#splitFeatures').onclick=async()=>{
+    const parsed=parseFeatures(text.value);
+    if (!parsed.length) return toast('الصق الميزات في مربع النص أولًا',1);
+    if(parsed.length>4 || parsed.some(s=>s.value.length>28 || s.label.length>18))
+      return toast('للتوزيع استخدم ٤ أسطر قصيرة بحد أقصى. يمكنك حفظ النص كاملًا كما هو.',1);
+    if ($$('input',rows).some(i=>i.value.trim()) && !await ask('استبدال الخانات الحالية بميزات النص؟','استبدال')) return;
+    rows.replaceChildren();
+    parsed.forEach(insert);
+    text.value='';
+    rows.dispatchEvent(new Event('input'));
+  };
   initial.forEach(insert);
   if (!initial.length) insert();
   add.onclick=()=>{insert();rows.lastElementChild.querySelector('input').focus();};
@@ -204,4 +218,96 @@ async function removeBackdrop(canvas, smart) {
   out.width=right-left+1+2*pad;out.height=bottom-top+1+2*pad;
   out.getContext('2d').drawImage(canvas,pad-left,pad-top);
   return out;
+}
+
+// Load a readable copy independently of the WebView's display-only image cache.
+// The original URL is preserved for stored artwork and signed links.
+async function sourceCanvas(src) {
+  let objectURL;
+  const img=new Image();
+  img.referrerPolicy='no-referrer';
+  if (/^https:\/\//.test(src)) {
+    const url=new URL(src);
+    const copies=[src];
+    if (['cdn.salla.sa','cdn.files.salla.network'].includes(url.hostname)) {
+      url.searchParams.set('misbah','preview');
+      copies.unshift(url.href);
+    }
+    for (const address of copies) {
+      const controller=new AbortController();
+      const timer=setTimeout(()=>controller.abort(),7500);
+      try {
+        const r=await fetch(address,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',signal:controller.signal});
+        if(!r.ok) continue;
+        objectURL=URL.createObjectURL(await r.blob());
+        img.src=objectURL;
+        await img.decode();
+        break;
+      } catch {
+        if(objectURL) URL.revokeObjectURL(objectURL);
+        objectURL=null;
+      } finally { clearTimeout(timer); }
+    }
+    if(!objectURL) throw Error('تعذّرت قراءة الصورة للقص. جرّب إعادة التحميل أو اختر صورة ثانية.');
+    URL.revokeObjectURL(objectURL);
+  } else {
+    img.src=src;
+    await img.decode();
+  }
+  const canvas=document.createElement('canvas');
+  const scale=Math.min(1,1200/Math.max(img.naturalWidth,img.naturalHeight));
+  canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+  canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+  canvas.getContext('2d',{willReadFrequently:true}).drawImage(img,0,0,canvas.width,canvas.height);
+  return canvas;
+}
+
+function transparentBackground(canvas) {
+  const {width:w,height:h}=canvas;
+  const rgba=canvas.getContext('2d').getImageData(0,0,w,h).data;
+  let transparent=0,border=0;
+  for(let i=0;i<w*h;i++){
+    if(rgba[i*4+3]>24) continue;
+    transparent++;
+    if(i<w || i>=w*(h-1) || i%w===0 || i%w===w-1) border++;
+  }
+  return transparent>w*h*.01 && transparent<w*h*.99 && border>(w+h)*.25;
+}
+
+// Serialise requests to the single inference worker even if the user moves
+// between products while a previous mask is still computing.
+let inference=Promise.resolve();
+function aiBackdrop(canvas) {
+  const next=inference.then(()=>removeBackdrop(canvas,true));
+  inference=next.catch(()=>{});
+  return next;
+}
+async function preparePhoto(item, mode) {
+  if(!item.original) {
+    const canvas=await sourceCanvas(item.src);
+    item.transparent=transparentBackground(canvas);
+    item.original=canvas.toDataURL('image/webp',.97);
+    if(mode==='original' || item.transparent) return;
+    await isolate(item,canvas,mode);
+  } else if(mode!=='original' && !item.transparent && !item[mode]) {
+    await isolate(item,await sourceCanvas(item.original),mode);
+  }
+}
+async function isolate(item,canvas,mode) {
+  if(mode==='smart') {
+    item.smart=(await aiBackdrop(canvas)).toDataURL('image/webp',.97);
+    return;
+  }
+  try { item.auto=(await removeBackdrop(canvas,false)).toDataURL('image/webp',.97); }
+  catch {
+    item.auto=item.smart ||= (await aiBackdrop(canvas)).toDataURL('image/webp',.97);
+  }
+}
+
+function parseFeatures(text) {
+  return text.split(/[\n;؛•]+/).map(s=>s.trim().replace(/^(?:[-*✓✔]|[0-9٠-٩]+[.)-])\s*/u,'').trim())
+    .filter(Boolean).map(line=>{
+      const pair=line.match(/^(.{1,18}?)(?:\s*[:：=]\s*|\s+[-–—]\s+)(.+)$/u);
+      return pair ? {label:pair[1].trim(),value:pair[2].trim()} : {label:'',value:line};
+    });
 }

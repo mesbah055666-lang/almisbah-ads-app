@@ -927,41 +927,33 @@ window.addEventListener('hashchange', route);
 window.addEventListener('DOMContentLoaded', route);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
-// Store the exact pixels shown to the merchant.
-async function photoFrame(src, cut) {
-  const img = new Image();
-  img.referrerPolicy='no-referrer';
-  img.crossOrigin = 'anonymous';
-  img.src = src;
-  await img.decode();
-  const canvas = document.createElement('canvas');
-  const scale = Math.min(1, 1200 / Math.max(img.width, img.height));
-  const w = canvas.width = Math.max(1, Math.round(img.width * scale));
-  const h = canvas.height = Math.max(1, Math.round(img.height * scale));
-  const ctx = canvas.getContext('2d');
-  ctx.drawImage(img,0,0,w,h);
-  const out=cut ? await removeBackdrop(canvas,cut==='ai') : canvas;
-  return out.toDataURL('image/webp',.96);
-}
-
 async function productDetails(p, list, saved, custom) {
   const path = 'art/'+p.id+'.json';
   const featurePath='features/'+p.id+'.json';
   if (location.hash !== '#products/'+p.id) return;
   const sources = photos(p);
-  const items = (saved.frames || []).map(f=>({src:f.src || f.image, image:f.image, cut:f.cut}));
-  const selected = [...items];
+  const selected=(saved.frames || []).map(f=>({src:f.src || f.image,image:f.image,cut:f.cut}));
+  const items=selected.map(f=>({src:f.src,saved:f}));
   for (const src of sources) if (!items.some(i=>i.src===src)) items.push({src});
   let current = items[0], dirty = false, working=false;
   const back = '<a href="#products">‹ كل المنتجات</a>';
   paint(`<div class="row detailTop">${back}<span class="chip ${stock(p)?'ok':'bad'}">${stock(p)?p.unlimited?'متوفر':'المخزون · '+num(p.quantity):'غير متوفر'}</span></div>
    <div id="jobs"></div>
    <section class="card">
-    <div class="stage"><span id="imageState">جارٍ تحميل الصورة…</span><img id="preview" referrerpolicy="no-referrer" alt="معاينة صورة الإعلان"></div>
-    <label class="btn sec">＋ رفع صورة من الجهاز<input hidden type="file" accept="image/*" id="upload"></label>
+    <div class="row"><b class="grow" id="previewLabel">معاينة الصورة</b><button class="linkBtn" id="compare">مقارنة بالأصل</button></div>
+    <div class="stage"><span id="imageState" role="status"></span><img hidden id="preview" referrerpolicy="no-referrer" alt="معاينة صورة الإعلان"></div>
     <div class="rail" id="thumbs"></div>
-    <div class="cropModes"><button id="whole">الأصل</button><button id="cut">قص سريع</button><button id="smart">قص ذكي ✦</button></div>
-    <div id="cropHint" class="mut">السريع للخلفيات السادة. الذكي يعزل المنتج على جهازك ويحمّل النموذج عند أول استخدام فقط (١٥ م.ب).</div>
+    <div id="cropHint" class="mut" aria-live="polite"></div>
+    <div class="row extraActions"><button id="retryPhoto" class="linkBtn" hidden>إعادة المحاولة</button>
+      <button class="linkBtn" id="smart">تجربة قص ذكي</button>
+      <label class="linkBtn">＋ رفع صورة<input hidden type="file" accept="image/*" id="upload"></label></div>
+    <div class="btns"><button class="btn" id="primary">اجعلها الرئيسية</button><button class="btn sec" id="secondary">إضافة ثانوية</button></div>
+    <div id="chosenPhotos" class="rail"></div>
+    <button class="btn" id="saveArt">حفظ صور الإعلان</button>
+    <div class="mut small" id="artNotice">الصور المحفوظة تظهر في المستودع العام.</div>
+    <button class="linkBtn" id="restore">استعادة صور سلة والقص التلقائي</button>
+   </section>
+   <section class="card">
     <div class="row"><b class="grow">${esc(p.name)}</b><strong>${priceTag(p)}</strong></div>
     <div class="mut">${esc([p.brand,p.sku].filter(Boolean).join(' · '))}</div>
     <button class="btn sec" id="refreshOne">↻ تحديث هذا المنتج من سلة</button>
@@ -970,137 +962,150 @@ async function productDetails(p, list, saved, custom) {
     ${/^https:\/\//.test(p.url)?`<a href="${esc(p.url)}" target="_blank" rel="noopener">فتح في المتجر ↗</a>`:''}</details>
    </section>
    <section class="card"><b>ميزات المنتج للإعلان</b>
-    <div class="mut">أضف حتى ٤ ميزات. تظهر في الإعلان بدل المواصفات التلقائية، وتبقى محفوظة عند تحديث سلة.</div>
+    <label class="mut" for="featureText">الصق الميزات كنص أو اكتبها في الخانات. النص يساعد في كتابة الإعلان، والخانات تحدّد ما يظهر على الشاشة.</label>
+    <textarea id="featureText" rows="4" maxlength="4000" placeholder="البطارية: ٥٠٠٠ ملّي أمبير&#10;التخزين: ١٢٨ جيجابايت&#10;شحن سريع"></textarea>
+    <button class="btn sec" id="splitFeatures">توزيع النص على الخانات</button>
+    <div class="mut">حتى ٤ ميزات قصيرة، كل ميزة في سطر. يمكنك حفظ النص الطويل مباشرة.</div>
     <div id="featureRows"></div>
     <div class="btns"><button class="btn sec" id="addFeature">＋ ميزة</button><button class="btn" id="saveFeatures">حفظ الميزات</button></div>
-   </section>
-   <section class="card"><b>صور الإعلان</b>
-    <div class="mut">اختر صورة للمعاينة ثم حدّد دورها. يمكنك حفظ رئيسية وثلاث صور إضافية بترتيب اختيارها.</div>
-    <div class="btns"><button class="btn" id="primary">اجعلها الرئيسية</button><button class="btn sec" id="secondary">إضافة ثانوية</button></div>
-    <div id="chosenPhotos" class="rail"></div>
-    <div class="mut">تُستخدم المعاينة المحفوظة كما هي. الصور المحفوظة في مستودع عام يمكن لأي شخص رؤيتها.</div>
-    <button class="btn" id="saveArt">حفظ صور الإعلان</button>
-    <button class="linkBtn" id="restore">استعادة صور سلة والقص التلقائي</button>
    </section>
    <button class="btn" id="single">${list.ids.includes(p.id)?'✓ في قائمة الإعلانات':'إضافة لقائمة الإعلانات'}</button>
    <button class="btn sec" id="instant">إنشاء إعلان الآن</button>`, 'products');
   const preview = $('#preview');
   let featuresDirty=false;
-  const readFeatures=featureEditor(custom.specs || []);
+  const readFeatures=featureEditor(custom.specs || [],custom.text);
   $('#featureRows').oninput=()=>{featuresDirty=true;$('.stage').dataset.edited='1';};
   async function saveFeatures() {
-    await putJSON(featurePath,{specs:readFeatures()});
+    await putJSON(featurePath,{specs:readFeatures(),text:$('#featureText').value.trim()});
     featuresDirty=false;toast('تم حفظ ميزات المنتج');
   }
   action('#saveFeatures',saveFeatures);
-  const imageState = $('#imageState');
-  let previewTimer;
-  function display(x) {
-    const src=x.image || x.src;
-    if(preview.getAttribute('src')===src && !x.failed) return;
-    clearTimeout(previewTimer);
-    preview.hidden=true;
-    imageState.hidden=false;
-    imageState.textContent='جارٍ تحميل الصورة…';
-    preview.onload=()=>{
-      clearTimeout(previewTimer);
-      x.failed=false;preview.hidden=false;imageState.hidden=true;
-    };
-    preview.onerror=()=>{
-      clearTimeout(previewTimer);
-      x.failed=true;
-      const next=items.find(i=>!i.failed && i!==x);
-      if(next && preview.isConnected){current=next;draw();}
-      else imageState.textContent='تعذّر تحميل الصور، ارفع صورة من جهازك';
-    };
-    preview.src=src;
-    previewTimer=setTimeout(()=>{if(preview.isConnected && !preview.naturalWidth) preview.onerror();},6500);
-  }
-  $('#refreshOne').onclick = () => refreshStore('product-'+p.id);
+  const imageState=$('#imageState'), hint=$('#cropHint');
+  let sequence=0, shown=null, mode='auto';
+  $('#refreshOne').onclick=()=>refreshStore('product-'+p.id);
   watchJobs();
   function draw() {
     if (!preview.isConnected) return;
-    $('.stage').dataset.edited = dirty || featuresDirty ? '1' : '';
-    preview.parentElement.hidden = !current;
-    if (current) display(current);
-    $('#cut').disabled = $('#whole').disabled = $('#smart').disabled = !current || working;
-    if ($('#thumbs').childElementCount !== items.length)
-      $('#thumbs').innerHTML = items.map((x,i)=>`<button data-img="${i}" class="${current===x?'active':''}"><img referrerpolicy="no-referrer" src="${esc(x.src)}" alt="صورة ${num(i+1)}" onerror="this.parentNode.hidden=true"></button>`).join('');
-    $('#chosenPhotos').innerHTML = selected.map((x,i)=>`<button data-remove="${i}"><img src="${esc(x.image || x.src)}" alt="">${i?'ثانوية '+num(i):'الرئيسية'} ×</button>`).join('');
-    $('#whole').classList.toggle('ok',!!current && !current.cut);
-    $('#cut').classList.toggle('ok',current?.cut===true);
-    $('#smart').classList.toggle('ok',current?.cut==='ai');
-    $('#secondary').disabled = working || selected.includes(current) || !selected.length || selected.length>=4;
-    $('#primary').disabled = working || !current || selected.length===4 && !selected.includes(current);
-    $('#saveArt').disabled = !selected.length || working;
-    $('#instant').disabled=working;
-    $('#upload').disabled=working;
-    $('#restore').disabled=working;
-    $('#smart').textContent=working?'جارٍ القص…':'قص ذكي ✦';
-    $('#single').disabled = working || list.ids.includes(p.id);
-    if (list.ids.includes(p.id)) $('#single').textContent='✓ في قائمة الإعلانات';
-    $$('[data-img]').forEach(b=>{
-      b.classList.toggle('active',items[b.dataset.img]===current);
-      b.disabled=working;
-      b.onclick=()=>{current=items[b.dataset.img];draw();};
-    });
+    $('.stage').dataset.edited=dirty || featuresDirty ? '1':'';
+    if($('#thumbs').childElementCount!==items.length) {
+      $('#thumbs').innerHTML=items.map((x,i)=>`<button data-img="${i}"><img referrerpolicy="no-referrer" src="${esc(x.src)}" alt="صورة ${num(i+1)}"></button>`).join('');
+      $$('[data-img]').forEach(b=>{
+        b.onclick=()=>selectPhoto(items[b.dataset.img]);
+        $('img',b).onerror=()=>{b.textContent='صورة '+num(+b.dataset.img+1);};
+      });
+    }
+    $$('[data-img]').forEach(b=>b.classList.toggle('active',items[b.dataset.img]===current));
+    $('#chosenPhotos').innerHTML=selected.map((x,i)=>`<button data-remove="${i}" aria-label="حذف الصورة ${num(i+1)}"><img src="${esc(x.image)}" alt="">${i?'ثانوية '+num(i):'الرئيسية'} ×</button>`).join('');
     $$('[data-remove]').forEach(b=>b.onclick=()=>{selected.splice(+b.dataset.remove,1);dirty=true;draw();});
+    const idx=selected.findIndex(x=>x.src===current?.src);
+    $('#primary').disabled=!shown || (selected.length>=4 && idx<0);
+    $('#secondary').disabled=!shown || idx===0 || !selected.length || (idx<0 && selected.length>=4);
+    $('#secondary').textContent=idx>0?'تحديث الثانوية':'إضافة ثانوية';
+    $('#saveArt').disabled=!dirty;
+    $('#saveArt').textContent=selected.length?'حفظ صور الإعلان':'تأكيد إزالة الاختيارات';
+    $('#saveArt').hidden=!selected.length && !dirty;
+    $('#artNotice').hidden=!dirty;
+    $('#restore').hidden=!saved.frames?.length && !dirty;
+    $('#single').disabled=list.ids.includes(p.id);
+    if ($('#single').disabled) $('#single').textContent='✓ في قائمة الإعلانات';
+    $('#compare').hidden=!current || current.transparent || !shown;
+    $('#compare').textContent=mode==='original'?'عرض نتيجة القص':'مقارنة بالأصل';
+    $('#smart').hidden=!current || current.transparent || working || !current.original;
+    $('#smart').textContent=mode==='smart'?'القص التلقائي':'تجربة قص ذكي';
+    $('#previewLabel').textContent=!current?'لا توجد صورة':working?'تجهيز المعاينة…':!shown?'الأصل فقط':current.transparent?'شفافة من سلة' :
+      mode==='original'?'الصورة الأصلية':mode==='saved'?'الصورة المعتمدة':mode==='smart'?'نتيجة القص الذكي':'نتيجة القص';
+    if(current?.transparent && !/^https:/.test(current.src)) $('#previewLabel').textContent='صورة شفافة';
+  }
+
+  async function selectPhoto(x, requested) {
+    const seq=++sequence;
+    current=x;
+    mode=requested || (x?.saved?'saved':'auto');
+    shown=null;
+    working=!!x;
+    preview.hidden=true;
+    imageState.hidden=false;
+    imageState.textContent=x?'جارٍ تجهيز الصورة…':'ارفع صورة للمنتج من جهازك';
+    hint.textContent='';
+    $('#retryPhoto').hidden=true;
+    draw();
+    if (!x) return;
+    try {
+      if(mode!=='saved') await preparePhoto(x,mode);
+      if(seq!==sequence || !preview.isConnected) return;
+      const image=mode==='saved'?x.saved.image:x.transparent?x.original:x[mode];
+      const cut=mode==='saved'?x.saved.cut:x.transparent || mode==='original'?false:image===x.smart?'ai':true;
+      preview.src=image;
+      await preview.decode();
+      if(seq!==sequence || !preview.isConnected) return;
+      shown={src:x.src,image,cut};
+      imageState.hidden=true;
+      preview.hidden=false;
+      hint.textContent=x.transparent?'الخلفية شفافة من البداية، ما تحتاج قص.':mode==='original'?'هذه الصورة قبل القص.':mode==='saved'?'هذه النسخة المحفوظة للإعلان.':'معاينة فقط. اختر دور الصورة ثم احفظها لاستخدامها في الإعلان.';
+    } catch(err) {
+      if(seq!==sequence || !preview.isConnected) return;
+      imageState.hidden=true;
+      preview.src=x.original || x.src;
+      preview.hidden=false;
+      preview.alt='تعذّر تحميل الصورة';
+      if(x.original) shown={src:x.src,image:x.original,cut:false};
+      mode='original';
+      $('#retryPhoto').hidden=false;
+      hint.textContent=x.original?'لم يكتمل القص. المعروض هو الأصل، ويمكنك اختياره كما هو.':'تعذّر فتح هذه الصورة للقص. أعد المحاولة أو اختر صورة أخرى.';
+    } finally {
+      if(seq===sequence){working=false;draw();}
+    }
   }
   function action(id,fn) {
-    $(id).onclick = async e => {
-      const b = e.currentTarget; b.disabled = true;
-      try { await fn(); } catch(err) { toast(err.message || 'تعذرت قراءة الصورة، جرّب رفعها من جهازك',1); }
-      finally { b.disabled=false; if (b.isConnected) draw(); }
+    $(id).onclick=async e=>{
+      const b=e.currentTarget;
+      b.disabled=true;
+      try {await fn();} catch(err){toast(err.message || 'تعذّر إكمال العملية',1);}
+      finally {b.disabled=false;if(b.isConnected) draw();}
     };
   }
-  async function edit(cut) {
-    const x = current;
-    if (!x || working) return;
-    working=true;draw();
-    const hint=$('#cropHint');
-    hint.textContent=cut==='ai'?'جارٍ عزل المنتج على جهازك…':'جارٍ تجهيز الصورة…';
-    try { x.image = await photoFrame(x.src,cut); }
-    catch (err) { if (err instanceof DOMException) throw Error('تعذر تحميل الأصل، ارفع الصورة من جهازك'); throw err; }
-    finally {working=false;hint.textContent='يمكنك الرجوع للأصل في أي وقت قبل الحفظ.';}
-    x.cut = cut;
-    if(!preview.isConnected) return;
-    current=x;
-    hint.textContent=cut?'هذه نتيجة القص. احفظها لاستخدامها في الفيديو.':'الصورة الأصلية بدون قص';
-    if (!selected.length) selected.push(x);
-    if (selected.includes(x)) dirty=true;
+  $('#retryPhoto').onclick=()=>selectPhoto(current,'auto');
+  $('#compare').onclick=()=>{
+    if(mode==='original') return selectPhoto(current,current.previous || 'auto');
+    current.previous=mode;
+    selectPhoto(current,'original');
+  };
+  $('#smart').onclick=()=>selectPhoto(current,mode==='smart'?'auto':'smart');
+  function choose(primary) {
+    if(!shown) return;
+    const idx=selected.findIndex(x=>x.src===shown.src);
+    if(idx>=0) selected.splice(idx,1);
+    selected.splice(primary?0:idx<0?selected.length:idx,0,{...shown});
+    dirty=true;
+    hint.textContent='تم الاختيار. اضغط «حفظ صور الإعلان» لتثبيت النتيجة.';
+    draw();
   }
-  action('#whole',()=>edit(false));
-  action('#cut',()=>edit(true));
-  action('#smart',()=>edit('ai'));
-  action('#primary',()=>{
-    if (selected.includes(current)) selected.splice(selected.indexOf(current),1);
-    selected.unshift(current); dirty=true;
-  });
-  action('#secondary',()=>{selected.push(current);dirty=true;});
-  $('#upload').onchange = async e => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const url = URL.createObjectURL(file);
+  $('#primary').onclick=()=>choose(true);
+  $('#secondary').onclick=()=>choose(false);
+  $('#upload').onchange=async e=>{
+    const file=e.target.files[0];
+    if(!file) return;
+    const url=URL.createObjectURL(file);
     try {
-      current={src:await photoFrame(url,false)};
-      items.push(current);
-      if (!selected.length) { selected.push(current); dirty=true; }
-      draw(); toast(selected[0]===current?'تم اختيارها كرئيسية، اضغط حفظ':'اختر دور الصورة ثم احفظ');
-    } catch { toast('تعذّرت قراءة الصورة',1); }
-    finally { URL.revokeObjectURL(url); e.target.value=''; }
+      const canvas=await sourceCanvas(url);
+      const src=canvas.toDataURL('image/webp',.97);
+      const x={src,original:src,transparent:transparentBackground(canvas)};
+      items.push(x);
+      await selectPhoto(x);
+    } catch {toast('تعذّرت قراءة الصورة',1);}
+    finally {URL.revokeObjectURL(url);e.target.value='';}
   };
   async function save() {
-    const frames = [];
-    for (const x of selected) {
-      const image = x.image || await photoFrame(x.src,false);
-      frames.push({image, src:x.src.startsWith('https:') || x.cut ? x.src : null,cut:x.cut || false});
-    }
+    const frames=selected.map(x=>({image:x.image,src:x.src===x.image?null:x.src,cut:x.cut}));
     await putJSON(path,{frames});
-    dirty=false; toast('تم حفظ الصور');
+    saved.frames=frames;
+    for(const x of items) x.saved=selected.find(s=>s.src===x.src);
+    dirty=false;
+    toast('تم حفظ صور الإعلان');
   }
   action('#saveArt',save);
   action('#restore',async()=>{if(await ask('إزالة الاختيارات المحفوظة لهذا المنتج والعودة لصور سلة؟','استعادة')) {await putJSON(path,{frames:[]}); await productsPage(p.id);}});
   action('#single',async()=>{if(featuresDirty) await saveFeatures(); if(dirty) await save(); await queueProducts([p.id]); list.ids.push(p.id);});
   action('#instant',async()=>{if(featuresDirty) await saveFeatures(); if(dirty) await save(); await dispatch('make_product',p.id);toast('بدأ التحقق من المخزون وتجهيز الإعلان');});
-  draw();
+  selectPhoto(current);
 }
