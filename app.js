@@ -190,7 +190,7 @@ const fmtTime = t => { const [h, m] = t.split(':').map(Number); return `${((h + 
 
 // ------------------------------------------------------------------ running jobs
 let jobT = null;
-const PHASE = { product: 'قراءة بيانات المنتج', script: 'كتابة نص الإعلان', compose: 'اختيار التصميم', images: 'تجهيز صور المنتج', voice: 'تسجيل التعليق الصوتي',
+const PHASE = { categories:'جلب التصنيفات', products:'تحديث المنتجات', product: 'قراءة بيانات المنتج', script: 'كتابة نص الإعلان', compose: 'اختيار التصميم', images: 'تجهيز صور المنتج', voice: 'تسجيل التعليق الصوتي',
   music: 'تأليف الموسيقى', draw: 'رسم الإطارات', mix: 'مزج الصوت', save: 'حفظ الفيديو', publish: 'النشر على سناب شات', sync: 'مزامنة النتيجة' };
 const PHASE_ORDER = ['product', 'script', 'compose', 'images', 'voice', 'draw', 'music', 'mix', 'save'];
 async function progressOf(run) {
@@ -202,7 +202,9 @@ async function progressOf(run) {
 }
 function phaseHTML(p, run) {
   const steps = (p && p.steps) || [], cur = steps[steps.length - 1];
-  const keys = PHASE_ORDER.filter(k => k !== 'music' || steps.some(x => x.key === 'music'));
+  const action = run.display_title.split(' ')[0];
+  const keys = action === 'sync' ? (run.display_title.trim() === 'sync' ? ['categories','products','sync'] : ['products','sync'])
+    : action === 'revoice' ? ['voice','mix','save','sync'] : PHASE_ORDER.filter(k => k !== 'music' || steps.some(x => x.key === 'music'));
   const idx = cur ? Math.max(0, keys.indexOf(cur.key)) : -1;
   let pct = idx < 0 ? 3 : Math.round(100 * idx / keys.length);
   if (cur && cur.total) pct += Math.round(100 / keys.length * cur.done / cur.total);
@@ -210,7 +212,7 @@ function phaseHTML(p, run) {
   const sec = Math.max(0, Math.round((Date.now() - Date.parse(run.run_started_at || run.created_at)) / 1000));
   const t = sec < 60 ? `${sec} ث` : `${Math.floor(sec / 60)} د ${sec % 60} ث`;
   const stage = cur ? PHASE[cur.key] || 'التنفيذ' : run.status === 'queued' ? 'بانتظار جهاز متاح' : 'تجهيز بيئة العمل';
-  const count = cur && cur.total ? ` · ${cur.done} من ${cur.total} إطار` : '';
+  const count = cur && cur.total ? ` · ${cur.done} من ${cur.total} ${action === 'sync' ? 'صفحة' : 'إطار'}` : '';
   return `<div class="phase"><div class="row"><div class="spin"></div><div class="grow"><b>${esc(ACTION_AR[run.display_title.split(' ')[0]] || run.display_title)}</b>
     <div class="mut small">${esc(stage)}${count} · ${t}</div></div><b class="pct">${pct}٪</b><button class="xjob" data-cancel="${run.id}" title="إلغاء العملية" aria-label="إلغاء العملية">✕</button></div>
     <div class="bar"><i style="width:${Math.min(99, pct)}%"></i></div>
@@ -398,8 +400,9 @@ async function refreshStore(target = '') {
 
 async function productsPage(id) {
   paint(hero('متجر الإعلانات', 'جارٍ التحميل…'), 'products');
-  const [s, c, list, usage] = await Promise.all([settings(true), getJSON('catalog.json', { categories: [], products: {} }),
+  const [s, c, list, usage] = await Promise.all([getJSON('settings.json',{}), getJSON('catalog.json', { categories: [], products: {} }),
     getJSON('selection.json', {ids: []}), getJSON('salla-usage.json', {})]);
+  if (!location.hash.startsWith('#products')) return;
   if (id && Object.hasOwn(c.products,id)) return productDetails(c.products[id], list);
   const pending = new Set(list.ids);
   const chosen = new Set((s.categories || []).map(String));
@@ -466,7 +469,7 @@ async function productsPage(id) {
     $('#enqueue').textContent = 'إضافة إلى قائمة الإعلانات · ' + num(picked.size);
     $$('[data-check]').forEach(el => el.checked = picked.has(el.dataset.check));
   }
-  function grid(reset = true) {
+  function grid(reset = true, append = false) {
     if (reset) browse.limit = 24;
     const q = browse.query.trim().toLowerCase();
     const f = browse.filter;
@@ -480,7 +483,9 @@ async function productsPage(id) {
       results.sort((a,b)=>order.get(a.id)-order.get(b.id));
     }
     $('#result').textContent = num(results.length) + ' منتج';
-    $('#tiles').innerHTML = results.slice(0,browse.limit).map(p => `
+    const tiles = $('#tiles');
+    if (!append) tiles.replaceChildren();
+    const markup = results.slice(tiles.childElementCount,browse.limit).map(p => `
       <article class="tile">
        <label class="pick"><input type="checkbox" aria-label="تحديد ${esc(p.name)}" data-check="${esc(p.id)}"></label>
        <a href="#products/${encodeURIComponent(p.id)}">
@@ -490,6 +495,7 @@ async function productsPage(id) {
         <small>${pending.has(p.id)?'✓ في القائمة':p.last_ad?'آخر نشر '+esc(p.last_ad.slice(0,10)):p.last_made?'تم التجهيز':'لم يُعلن عنه'}</small>
        </a>${f==='list'?'<button class="linkBtn" data-drop="'+esc(p.id)+'">إزالة من القائمة</button>':''}
       </article>`).join('') || '<p class="mut">لا توجد منتجات مطابقة. جرّب تغيير البحث أو التصنيف.</p>';
+    tiles.insertAdjacentHTML('beforeend', markup);
     $('#more').hidden = results.length <= browse.limit;
     basket();
   }
@@ -518,7 +524,7 @@ async function productsPage(id) {
     }
     grid();
   });
-  $('#more').onclick = () => { browse.limit += 24; grid(false); };
+  $('#more').onclick = () => { browse.limit += 24; grid(false,true); };
   $('#all').onclick = () => { results.forEach(p=>picked.add(p.id)); basket(); };
   $('#clear').onclick = () => { picked.clear(); grid(false); };
   $('#enqueue').onclick = async e => {
@@ -941,7 +947,8 @@ async function photoFrame(src, cut) {
 
 async function productDetails(p, list) {
   const path = 'art/'+p.id+'.json';
-  const saved = await getJSONfresh(path, {});
+  const saved = await getJSON(path, {});
+  if (location.hash !== '#products/'+p.id) return;
   const sources = photos(p);
   const items = (saved.frames || []).map(f=>({src:f.src || f.image, image:f.image, cut:f.cut}));
   const selected = [...items];
@@ -953,6 +960,7 @@ async function productDetails(p, list) {
    <section class="card">
     <div class="stage"><img id="preview" alt="معاينة صورة الإعلان"></div>
     <div class="rail" id="thumbs"></div>
+    <div class="btns"><button class="btn sec" id="whole">صورة كاملة</button><button class="btn sec" id="cut">قص الخلفية البيضاء</button></div>
     <div class="row"><b class="grow">${esc(p.name)}</b><strong>${priceTag(p)}</strong></div>
     <div class="mut">${esc([p.brand,p.sku].filter(Boolean).join(' · '))}</div>
     <button class="btn sec" id="refreshOne">↻ تحديث هذا المنتج من سلة</button>
@@ -962,7 +970,6 @@ async function productDetails(p, list) {
    </section>
    <section class="card"><b>صور الإعلان</b>
     <div class="mut">اختر صورة للمعاينة ثم حدّد دورها. يمكنك حفظ رئيسية وثلاث صور إضافية بترتيب اختيارها.</div>
-    <div class="btns"><button class="btn sec" id="whole">صورة كاملة</button><button class="btn sec" id="cut">قص الخلفية البيضاء</button></div>
     <div class="btns"><button class="btn" id="primary">اجعلها الرئيسية</button><button class="btn sec" id="secondary">إضافة ثانوية</button></div>
     <label class="btn sec">＋ رفع صورة من الجهاز<input hidden type="file" accept="image/*" id="upload"></label>
     <div id="chosenPhotos" class="rail"></div>
@@ -972,11 +979,12 @@ async function productDetails(p, list) {
    </section>
    <button class="btn" id="single">${list.ids.includes(p.id)?'✓ في قائمة الإعلانات':'إضافة لقائمة الإعلانات'}</button>
    <button class="btn sec" id="instant">إنشاء إعلان الآن</button>`, 'products');
+  const preview = $('#preview');
   $('#refreshOne').onclick = () => refreshStore('product-'+p.id);
   watchJobs();
   function draw() {
-    if (!$('#preview') || !$('#preview').isConnected) return;
-    if (dirty || current) $('.stage').dataset.edited = dirty ? '1' : '';
+    if (!preview.isConnected) return;
+    $('.stage').dataset.edited = dirty ? '1' : '';
     $('#preview').src = current?.image || current?.src || 'icon-192.png';
     $('#thumbs').innerHTML = items.map((x,i)=>`<button data-img="${i}" class="${current===x?'active':''}"><img src="${esc(x.src)}" alt="صورة ${num(i+1)}"></button>`).join('');
     $('#chosenPhotos').innerHTML = selected.map((x,i)=>`<button data-remove="${i}"><img src="${esc(x.image || x.src)}" alt="">${i?'ثانوية '+num(i):'الرئيسية'} ×</button>`).join('');
@@ -986,6 +994,7 @@ async function productDetails(p, list) {
     $('#primary').disabled = !current || selected.length===4 && !selected.includes(current);
     $('#saveArt').disabled = !selected.length;
     $('#single').disabled = list.ids.includes(p.id);
+    if ($('#single').disabled) $('#single').textContent='✓ في قائمة الإعلانات';
     $$('[data-img]').forEach(b=>b.onclick=()=>{current=items[b.dataset.img];draw();});
     $$('[data-remove]').forEach(b=>b.onclick=()=>{selected.splice(+b.dataset.remove,1);dirty=true;draw();});
   }
@@ -999,8 +1008,10 @@ async function productDetails(p, list) {
   async function edit(cut) {
     const x = current;
     if (!x) return;
-    x.image = await photoFrame(x.src,cut);
+    try { x.image = await photoFrame(x.src,cut); }
+    catch (err) { if (err instanceof DOMException) throw Error('تعذر تحميل الأصل، ارفع الصورة من جهازك'); throw err; }
     x.cut = cut;
+    if (!selected.length) selected.push(x);
     if (selected.includes(x)) dirty=true;
   }
   action('#whole',()=>edit(false));
