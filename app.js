@@ -388,7 +388,9 @@ const stock = p => p.status === 'sale' && (p.unlimited || Number(p.quantity) > 0
 const priceTag = p => p.price == null ? 'السعر غير محدد' : num(p.price) + ' ر.س';
 function photos(p) {
   const urls = (p.images || []).filter(u => /^https:\/\//i.test(u));
-  return [...new Set(urls.filter(u => !u.includes('-thumbnail.') || !urls.includes(u.replace('-thumbnail.', '-standard.'))))];
+  const high = new Set(urls.map(u => u.split('-1000x1000-')[1]).filter(Boolean));
+  return [...new Set(urls.filter(u => !high.has(u.split('-500x500-')[1]) &&
+    (!u.includes('-thumbnail.') || !urls.includes(u.replace('-thumbnail.', '-standard.')))))];
 }
 
 async function refreshStore(target = '') {
@@ -443,7 +445,7 @@ async function productsPage(id) {
    <div class="shopTools">
     <input type="text" id="find" placeholder="ابحث باسم المنتج أو رمزه…" value="${esc(browse.query)}">
     <div class="row"><select class="grow" id="category"><option value="">كل التصنيفات</option>${options.join('')}</select><button class="btn sec compact" id="sync">↻ تحديث سلة</button></div>
-    <div class="rail">${[['','الكل'],['stock','المتوفر'],['fresh','بدون إعلان'],['list','قائمتي · '+num(pending.size)],['chosen','المحددة']].map(([v,t])=>`<button data-filter="${v}">${t}</button>`).join('')}</div>
+    <div class="rail">${[['','الكل'],['stock','المتوفر'],['fresh','بدون إعلان'],['missing','بدون صور سلة'],['list','قائمتي · '+num(pending.size)],['chosen','المحددة']].map(([v,t])=>`<button data-filter="${v}">${t}</button>`).join('')}</div>
    </div>
    <details class="card folders"><summary>تصنيفات الإعلانات <span class="chip">${num(chosen.size)} مختارة</span></summary>
     <p class="mut">اختيار التصنيف يشمل كل فروعه في المواعيد المتكررة. لاختيار فرع فقط، أزل اختيار التصنيف الرئيسي.</p>
@@ -477,7 +479,7 @@ async function productsPage(id) {
     results = products.filter(p => (!browse.category || paths.get(p.id).has(browse.category))
       && (!q || [p.name,p.id,p.sku,p.brand].join(' ').toLowerCase().includes(q))
       && (!f || (f === 'stock' && stock(p)) || (f === 'fresh' && !p.last_ad && !p.last_made)
-        || (f === 'list' && pending.has(p.id)) || (f === 'chosen' && picked.has(p.id))));
+        || (f === 'missing' && !p.images?.length) || (f === 'list' && pending.has(p.id)) || (f === 'chosen' && picked.has(p.id))));
     if (f === 'list') {
       const order = new Map(list.ids.map((pid,i)=>[pid,i]));
       results.sort((a,b)=>order.get(a.id)-order.get(b.id));
@@ -489,7 +491,7 @@ async function productsPage(id) {
       <article class="tile">
        <label class="pick"><input type="checkbox" aria-label="تحديد ${esc(p.name)}" data-check="${esc(p.id)}"></label>
        <a href="#products/${encodeURIComponent(p.id)}">
-        <div class="photo"><img loading="lazy" src="${esc(photos(p)[0] || 'icon-192.png')}" alt="" onerror="this.onerror=null;this.src='icon-192.png'">
+        <div class="photo">${p.images?.length ? `<img loading="lazy" decoding="async" src="${esc(p.images[0])}" alt="" onerror="this.replaceWith('تعذّر عرض الصورة')">` : '<span>＋ أضف صورة للإعلان</span>'}
         <span class="chip ${stock(p)?'ok':'bad'}">${stock(p)?'متوفر':'غير متوفر'}</span></div>
         <b dir="auto">${esc(p.name)}</b><strong>${priceTag(p)}</strong>
         <small>${pending.has(p.id)?'✓ في القائمة':p.last_ad?'آخر نشر '+esc(p.last_ad.slice(0,10)):p.last_made?'تم التجهيز':'لم يُعلن عنه'}</small>
@@ -959,6 +961,7 @@ async function productDetails(p, list) {
    <div id="jobs"></div>
    <section class="card">
     <div class="stage"><img id="preview" alt="معاينة صورة الإعلان"></div>
+    <label class="btn sec">＋ رفع صورة من الجهاز<input hidden type="file" accept="image/*" id="upload"></label>
     <div class="rail" id="thumbs"></div>
     <div class="btns"><button class="btn sec" id="whole">صورة كاملة</button><button class="btn sec" id="cut">قص الخلفية البيضاء</button></div>
     <div class="row"><b class="grow">${esc(p.name)}</b><strong>${priceTag(p)}</strong></div>
@@ -971,7 +974,6 @@ async function productDetails(p, list) {
    <section class="card"><b>صور الإعلان</b>
     <div class="mut">اختر صورة للمعاينة ثم حدّد دورها. يمكنك حفظ رئيسية وثلاث صور إضافية بترتيب اختيارها.</div>
     <div class="btns"><button class="btn" id="primary">اجعلها الرئيسية</button><button class="btn sec" id="secondary">إضافة ثانوية</button></div>
-    <label class="btn sec">＋ رفع صورة من الجهاز<input hidden type="file" accept="image/*" id="upload"></label>
     <div id="chosenPhotos" class="rail"></div>
     <div class="mut">تُستخدم المعاينة المحفوظة كما هي. الصور المحفوظة في مستودع عام يمكن لأي شخص رؤيتها.</div>
     <button class="btn" id="saveArt">حفظ صور الإعلان</button>
@@ -985,7 +987,9 @@ async function productDetails(p, list) {
   function draw() {
     if (!preview.isConnected) return;
     $('.stage').dataset.edited = dirty ? '1' : '';
-    $('#preview').src = current?.image || current?.src || 'icon-192.png';
+    preview.parentElement.hidden = !current;
+    if (current) preview.src = current.image || current.src;
+    $('#cut').disabled = $('#whole').disabled = !current;
     $('#thumbs').innerHTML = items.map((x,i)=>`<button data-img="${i}" class="${current===x?'active':''}"><img src="${esc(x.src)}" alt="صورة ${num(i+1)}"></button>`).join('');
     $('#chosenPhotos').innerHTML = selected.map((x,i)=>`<button data-remove="${i}"><img src="${esc(x.image || x.src)}" alt="">${i?'ثانوية '+num(i):'الرئيسية'} ×</button>`).join('');
     $('#whole').classList.toggle('ok',!!current && !current.cut);
@@ -1027,7 +1031,9 @@ async function productDetails(p, list) {
     const url = URL.createObjectURL(file);
     try {
       current={src:await photoFrame(url,false)};
-      items.push(current); draw(); toast('اختر دور الصورة ثم احفظ');
+      items.push(current);
+      if (!selected.length) { selected.push(current); dirty=true; }
+      draw(); toast(selected[0]===current?'تم اختيارها كرئيسية، اضغط حفظ':'اختر دور الصورة ثم احفظ');
     } catch { toast('تعذّرت قراءة الصورة',1); }
     finally { URL.revokeObjectURL(url); e.target.value=''; }
   };

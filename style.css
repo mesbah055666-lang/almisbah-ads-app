@@ -128,3 +128,6 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 #thumbs button,#chosenPhotos button{padding:4px;border-radius:12px}
 .toast{color:var(--s1);width:max-content}
 .toast.err{color:white}
+.photo{display:grid;place-items:center;color:#5045ae;font-size:12px;font-weight:700}
+.photo img{position:absolute;inset:0}
+.sheet .in{background:var(--s1)}
