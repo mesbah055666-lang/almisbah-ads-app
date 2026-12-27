@@ -169,14 +169,28 @@ async function trackURL(t) {
 let S = null;   // settings
 async function settings(fresh) { if (!S || fresh) S = await getJSON('settings.json', {}); return S; }
 function tzNow(tz) { const p = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short' }).formatToParts(new Date()); const g = t => p.find(x => x.type === t).value; return { date: `${g('year')}-${g('month')}-${g('day')}`, hm: `${g('hour')}:${g('minute')}`, wd: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(g('weekday')) }; }
-function nextSlots(s, n = 3) {
+async function startMonitor(){
+  const result=await gh(repoPath()+'/actions/workflows/schedule-watch.yml/dispatches',{method:'POST',body:JSON.stringify({ref:'main'})});
+  if(!result) throw Error('تعذر العثور على مهمة المتابعة');
+}
+async function showMonitor(el){
+  try {
+    const r=(await gh(repoPath()+'/actions/workflows/schedule-watch.yml/runs?per_page=1'))?.workflow_runs?.[0];
+    if(!r){el.textContent='لم يظهر تشغيل المتابعة بعد';return;}
+    const when=new Date(r.created_at).toLocaleString('ar-SA-u-ca-gregory',{timeZone:'Asia/Riyadh',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
+    const status=r.status==='in_progress'?'المتابعة تعمل':r.status!=='completed'?'في انتظار التشغيل':r.conclusion==='success'?'اكتمل الفحص':'توقفت المتابعة';
+    el.textContent=status+' · آخر تشغيل '+when;
+  } catch {el.textContent='تعذّر قراءة حالة المتابعة من GitHub';}
+}
+function nextSlots(s, n = 3, booked = {}) {
   const tz = s.timezone || 'Asia/Riyadh', now = tzNow(tz), out = [];
   const times = [...new Set(s.publish_times || ['18:00'])].sort(), days = s.days || [0, 1, 2, 3, 4, 5, 6];
   for (let k = 0; k < 8 && out.length < n; k++) {
     const d = new Date(now.date + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + k);
     const wd = (now.wd + k) % 7; if (!days.includes(wd)) continue;
     const ds = d.toISOString().slice(0, 10);
-    for (const t of times) if (k > 0 || t > now.hm) out.push({ key: `${ds} ${t}`, day: k === 0 ? 'اليوم' : k === 1 ? 'غداً' : DAYS[wd], time: t });
+    const mins=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
+    for (const t of times) if (k > 0 || t >= now.hm || (booked[ds+' '+t] && mins(now.hm)-mins(t)<180)) out.push({ key: `${ds} ${t}`, day: k === 0 ? 'اليوم' : k === 1 ? 'غداً' : DAYS[wd], time: t });
   }
   return out.slice(0, n);
 }
@@ -266,16 +280,22 @@ function setupPage() {
 async function homePage() {
   paint(hero('المصباح إعلانات', 'جارٍ التجهيز والتحميل…'), 'home');
   const [s, st, q, selection] = await Promise.all([settings(true), getJSON('state.json', { slots: {} }), getJSON('queue.json', { items: [] }), getJSON('selection.json', {ids:[]})]);
-  const slots = nextSlots(s, 3);
+  const slots = nextSlots(s, 3, st.slots);
+  const today=tzNow(s.timezone || 'Asia/Riyadh').date;
+  const older=Object.entries(st.slots||{}).filter(([k,a])=>k.startsWith(today+' ') && a && !['missed','none'].includes(a) && !slots.some(x=>x.key===k));
+  const failures=(await Promise.all(older.map(([,a])=>getJSON('ads/'+a+'/meta.json')))).filter(m=>m?.status==='failed'&&!m.deleted);
   const metas = await Promise.all(slots.map(x => { const a = (st.slots || {})[x.key]; return a && !['none', 'missed'].includes(a) ? getJSON(`ads/${a}/meta.json`) : null; }));
   const pub = Object.keys(st.history || {}).length;
   const connected=s.snap_provider==='bulkpublish' ? st.connected?.bulkpublish && st.bp_channels?.[s.bp_channel] : st.connected?.snap;
   const modeTxt = !connected ? 'سناب غير مربوط' : !s.require_video_approval && s.mode === 'auto' ? 'النشر تلقائي' : 'النشر بعد موافقتك';
   let html = hero('المصباح إعلانات', `${s.paused ? '⏸ متوقف مؤقتاً' : modeTxt} · ${esc({ spotlight: 'سبوتلايت', story: 'القصة', both: 'سبوتلايت + القصة' }[s.snap_post] || '')}`) + '<div id="jobs"></div>';
   if(s.require_video_approval) html+='<section id="reviewInbox" class="card" aria-live="polite">جارٍ تحميل فيديوهات المراجعة…</section>';
+  html+='<section class="card"><div class="row"><b class="grow">متابعة GitHub</b><button id="checkNow" class="btn sec" style="width:auto">فحص الآن</button></div><div id="monitorStatus" class="mut small" aria-live="polite">جارٍ قراءة الحالة…</div></section>';
+  for(const m of failures) html+=`<a class="card" href="#ad/${esc(m.id)}"><b>تعثّر إعلان اليوم · ${esc(m.product?.name||'')}</b><div class="mut">${esc(m.error||'افتح الإعلان للتفاصيل')}</div></a>`;
   slots.forEach((x, i) => {
     const m = metas[i];
     html += `<div class="card"><div class="row"><div class="grow"><div class="mut small">${x.day}</div><b style="font-size:20px">${fmtTime(x.time)}</b></div>${m ? chip(m.status) : '<span class="chip">لم يُجهَّز بعد</span>'}</div>`;
+    if(m?.status==='failed') html+='<div class="mut">'+esc(m.error||'تعذّر تنفيذ الإعلان')+'</div>';
     if (m) html += `<a class="row" href="#ad/${m.id}"><div class="thumb" style="display:flex;align-items:center;justify-content:center;color:#fff">▶</div><div class="grow"><div class="ttl">${esc(m.product.name)}</div><div class="mut small">${m.product.price ? num(m.product.price) + ' ر.س' : ''}</div></div></a>` +
       (m.status === 'ready' ? `<div class="btns"><a class="btn sec" href="#ad/${m.id}">عرض الإعلان</a></div>` : '');
     else if (i === 0) html += `<div class="mut">يبدأ تجهيزه قبل الموعد بـ ${num(s.prep_hours || 3)} ساعات، أو يمكنك تجهيزه الآن.</div><button class="btn" data-prep="${x.key}">تجهيز إعلان هذا الموعد الآن</button>`;
@@ -287,6 +307,31 @@ async function homePage() {
   if (!NATIVE() && pushOK() && localStorage.getItem('misbah_push') === null) html += `<a class="card" href="#settings" style="flex-direction:row;align-items:center"><b class="grow">🔔 فعّل الإشعارات ليصلك تنبيه عند جاهزية كل إعلان</b><span class="chip">فعّل</span></a>`;
   paint(html, 'home'); watchJobs();
   $$('[data-prep]').forEach(b => b.onclick = async () => { b.disabled = true; try { await dispatch('prepare', b.dataset.prep); toast('بدأ تجهيز الإعلان، وسيصلك إشعار عند الانتهاء'); } catch (e) { toast(e.message, 1); b.disabled = false; } });
+  const monitor=$('#monitorStatus'), check=$('#checkNow');
+  showMonitor(monitor);
+  check.onclick=async()=>{
+    check.disabled=true;
+    try{await startMonitor();toast('أُرسل طلب الفحص إلى GitHub');setTimeout(()=>showMonitor(monitor),4000);}
+    catch(e){toast(e.message,1);}
+    finally{check.disabled=false;}
+  };
+  const refresh=async()=>{
+    if(!monitor.isConnected)return;
+    if(!document.hidden){
+      const snapshot=await getJSONfresh('state.json').catch(()=>null);
+      if(!monitor.isConnected)return;
+      const changed=metas.filter(m=>m && ['approved','ready','failed'].includes(m.status));
+      const updated=await Promise.all(changed.map(m=>getJSONfresh('ads/'+m.id+'/meta.json').catch(()=>m)));
+      if(!monitor.isConnected)return;
+      if((snapshot && JSON.stringify(snapshot)!==JSON.stringify(st)) || updated.some((m,i)=>m?.status!==changed[i].status)){
+        changed.forEach(m=>CACHE.delete('ads/'+m.id+'/meta.json'));
+        CACHE.delete('state.json');return route();
+      }
+      showMonitor(monitor);
+    }
+    setTimeout(refresh,45000);
+  };
+  setTimeout(refresh,45000);
   const inbox=$('#reviewInbox');
   if(inbox) loadReviewInbox(inbox);
 }
@@ -715,7 +760,7 @@ async function settingsPage() {
       <div class="mut">دقائق سريعة أو اكتب الدقيقة بالأعلى</div>
       <div class="minuteGrid">${['00','15','30','45'].map(v=>`<button data-minute="${v}">${v}</button>`).join('')}</div>
       <div id="clockError" role="alert" hidden></div>
-      <button class="btn" id="applyClock">اعتماد الموعد</button>
+      <button class="btn" id="applyClock">حفظ الموعد ومتابعته</button>
     </section>
     <b>الأيام</b><div class="days" id="days">${DAYS.map((d, i) => `<button data-d="${i}">${d.replace('ال', '').slice(0, 4)}</button>`).join('')}</div>
     ${s.require_video_approval ? '<b>النشر التلقائي بعد موافقتك</b><div class="mut">كل فيديو جديد أو معدّل ينتظر موافقتك، حتى عند النشر اليدوي. إذا فات الموعد، يمكن نشره خلال ٣ ساعات بعد الموافقة.</div>' : `    <b>طريقة النشر</b>${seg('mode', s.mode, [['approve', 'بعد موافقتي'], ['auto', 'تلقائي']])}
@@ -869,7 +914,29 @@ async function settingsPage() {
     else times.push(value);
     closeClock();drawTimes();markTimes();return true;
   }
-  $('#applyClock').onclick=()=>{if(acceptClock()) $('#scheduleSave').scrollIntoView({block:'nearest'});};
+  function writeTimes(x){
+    if(!days.length) throw Error("اختر يوم نشر واحدًا على الأقل أو أوقف النشر مؤقتًا");
+    const next=[...times].sort(), weekdays=[...days].sort();
+    if(next.join()!==[...(x.publish_times||[])].sort().join() || weekdays.join()!==[...(x.days||[])].sort().join())
+      x.schedule_since=new Date(Math.floor(Date.now()/60000)*60000).toISOString();
+    x.publish_times=next;x.days=weekdays;
+  }
+  async function saved(msg){
+    S=null;
+    try{await startMonitor();toast(msg+' وإرسال طلب الفحص إلى GitHub');}
+    catch{toast(msg+'، تعذر تأكيد بدء المتابعة. افحص من الرئيسية',1);}
+  }
+  $('#applyClock').onclick=async()=>{
+    if(!acceptClock())return;
+    const buttons=[$('#applyClock'),$('#save'),$('#scheduleSave')];
+    buttons.forEach(b=>b.disabled=true);
+    try{
+      await updJSON('settings.json',writeTimes);
+      $('#scheduleSave').textContent='حفظ الإعدادات';
+      await saved('تم حفظ الموعد');
+    }catch(e){toast(e.message,1);}
+    finally{buttons.forEach(b=>b.disabled=false);}
+  };
   $('#scheduleSave').onclick=()=>$('#save').click();
   const drawDays = () => $$('#days button').forEach(b => b.classList.toggle('on', days.includes(+b.dataset.d)));
   drawTimes(); drawDays();
@@ -1012,9 +1079,9 @@ async function settingsPage() {
         const tp = $$('.tplc:checked').map(c => c.value); x.templates = tp.length ? tp : TPL.map(z => z[0]);
         const ft = $('input[name=fixedtrack]:checked'); if (ft) x.music_track = ft.value;
         x.hashtags = $('#hashtags').value.split(/\s+/).filter(Boolean).map(h => h.startsWith('#') ? h : '#' + h);
-        x.publish_times = times.sort(); x.days = days.sort();
+        writeTimes(x);
       });
-      S = null; $('#scheduleSave').textContent='حفظ الإعدادات'; toast('تم حفظ الإعدادات');
+      $('#scheduleSave').textContent='حفظ الإعدادات'; await saved('تم حفظ الإعدادات');
     } catch (e) { toast(e.message, 1); }
     b.disabled = false;
   };
