@@ -1,24 +1,49 @@
 'use strict';
 
-// Read an immutable snapshot. A concurrent change must never get overwritten by
-// a reorder or by a multi-file delete. Update main only by fast-forward.
-async function adSnapshot() {
+// Match compact rows to the immutable Git tree. Only changed ads require full reads.
+let lastAds, loadingAds;
+function adSnapshot(){
   const base=repoPath();
-  const head=await gh(base+'/commits/main?per_page=1&t='+Date.now());
-  if (!head) throw Error('تعذّر قراءة قائمة الإعلانات');
+  if(loadingAds?.base===base) return loadingAds.promise;
+  const promise=readAdList(base).finally(()=>{if(loadingAds?.promise===promise) loadingAds=null;});
+  loadingAds={base,promise};
+  return promise;
+}
+
+async function readAdList(base) {
+  const [head]=await gh(base+'/commits?sha=main&per_page=1&t='+Date.now());
+  if(!head) throw Error('تعذّر قراءة قائمة الإعلانات');
+  const prev=lastAds?.base===base?lastAds:null;
+  if(prev?.head.sha===head.sha) return prev;
   const read=async path=>{
     const r=await gh(base+'/contents/data/'+path+'?ref='+head.sha);
     if(!r) return null;
     return r.content ? JSON.parse(b64dec(r.content)) : r;
   };
-  const [queue,folders]=await Promise.all([read('queue.json'),read('ads')]);
-  const all=new Map();
-  const ids=(folders || []).filter(f=>f.type==='dir').map(f=>f.name);
-  for(let i=0;i<ids.length;i+=10) {
-    const batch=await Promise.all(ids.slice(i,i+10).map(id=>read('ads/'+id+'/meta.json')));
-    for(const ad of batch) if(ad && !ad.deleted) all.set(ad.id,ad);
+  const [queue,tree,index]=await Promise.all([
+    read('queue.json'),gh(base+'/git/trees/'+head.commit.tree.sha+'?recursive=1'),
+    gh(base+'/contents/data/ad-index.json?ref='+head.sha,{headers:{Accept:'application/vnd.github.raw'}}).catch(()=>null)
+  ]);
+  if(!tree || tree.truncated) throw Error('تعذّر تحميل قائمة الإعلانات كاملة');
+  const all=new Map(), rows=new Map(), missing=[];
+  const add=(id,oid,m)=>{
+    if(!m || m.id!==id) throw Error('تعذّر قراءة بيانات الإعلان '+id);
+    rows.set(oid,m);
+    if(!m.deleted) all.set(id,m);
+  };
+  for(const entry of tree.tree){
+    const match=/^data\/ads\/([^/]+)\/meta\.json$/.exec(entry.path);
+    if(!match) continue;
+    const id=match[1], oid=entry.sha;
+    const m=prev?.rows.get(oid) || index?.[oid];
+    if(m?.id===id) add(id,oid,m);
+    else missing.push({id,oid});
   }
-  return {head,queue:queue || {items:[]},all};
+  for(let i=0;i<missing.length;i+=8){
+    await Promise.all(missing.slice(i,i+8).map(async({id,oid})=>add(id,oid,await read('ads/'+id+'/meta.json'))));
+  }
+  lastAds={head,base,read,rows,all,queue:queue || {items:[]}};
+  return lastAds;
 }
 
 async function commitAds(snapshot, order, removed) {
@@ -31,7 +56,16 @@ async function commitAds(snapshot, order, removed) {
   const {head,queue,all}=snapshot;
   const file=(name,data)=>({path:'data/'+name,mode:'100644',type:'blob',content:JSON.stringify(data,null,1)});
   const tree=[file('queue.json',{...queue,items:order.filter(id=>!removed.has(id))})];
-  for(const id of removed) tree.push(file('ads/'+id+'/meta.json',{...all.get(id),deleted:true}));
+  // A list row omits scripts, media settings, and other private-to-detail fields.
+  const ids=[...removed];
+  for(let i=0;i<ids.length;i+=8) {
+    const batch=await Promise.all(ids.slice(i,i+8).map(async id=>{
+      const path='ads/'+id+'/meta.json', full=await snapshot.read(path);
+      if(full?.id!==id) throw Error('تعذّر التحقق من الإعلان قبل الحذف');
+      return file(path,{...full,deleted:true});
+    }));
+    tree.push(...batch);
+  }
   const revision=await write('/git/trees',{base_tree:head.commit.tree.sha,tree});
   const commit=await write('/git/commits',{message:removed.size?'app: remove selected ads':'app: set ad priority',tree:revision.sha,parents:[head.sha]});
   try {
@@ -40,6 +74,7 @@ async function commitAds(snapshot, order, removed) {
     if(/409|422/.test(err.message)) throw Error('تغيّرت القائمة أثناء التعديل. حدّث الصفحة ثم أعد المحاولة.');
     throw err;
   }
+  loadingAds=null;
   CACHE.delete('queue.json');
   for(const id of removed) CACHE.delete('ads/'+id+'/meta.json');
 }
@@ -83,16 +118,17 @@ async function adsPage() {
     </div>`,'ads');
   const root=$('#adRows'), dock=$('#adDock');
   function label(m) {return m.product?.name || 'إعلان';}
+  const archive=[...all.values()].sort((a,b)=>(b.created||'').localeCompare(a.created||'')).map(m=>m.id);
   function ids() {
     const inOrder=new Set(order);
-    const archive=[...all.values()].filter(m=>!inOrder.has(m.id)).sort((a,b)=>(b.created||'').localeCompare(a.created||''));
-    return [...order,...archive.map(m=>m.id)].filter(id=>label(all.get(id)).toLowerCase().includes(query));
+    return [...order,...archive.filter(id=>!inOrder.has(id))].filter(id=>label(all.get(id)).toLowerCase().includes(query));
   }
   const changed=()=>JSON.stringify(order)!==JSON.stringify(active);
   function redraw() {
     const visible=ids();
+    const ranks=new Map(order.map((id,i)=>[id,i]));
     const rows=visible.map(id=>{
-      const m=all.get(id),rank=order.indexOf(id),name=esc(label(m));
+      const m=all.get(id),rank=ranks.get(id)??-1,name=esc(label(m));
       const extra=m.slot?'موعد '+esc(m.slot):rank<0?'خارج الطابور':esc((m.created||'').slice(0,10));
       return `<article class="adRow">
         <label><input type="checkbox" data-pick-ad="${esc(id)}" aria-label="تحديد ${name}" ${editable(m)?'':'disabled'} ${chosen.has(id)?'checked':''}></label>
@@ -102,7 +138,7 @@ async function adsPage() {
           <span class="playAd" aria-label="فتح الإعلان"><svg width="16" height="16" viewBox="0 0 16 16"><path fill="currentColor" d="M4 2v12L14 8z"/></svg></span>
         </a></article>`;
     });
-    const queued=visible.filter(id=>order.includes(id)).length;
+    const queued=visible.filter(id=>ranks.has(id)).length;
     root.innerHTML=rows.length ? (queued?'<div class="card adGroup">'+rows.slice(0,queued).join('')+'</div>':'')+
       (queued<rows.length?'<h2>باقي الإعلانات</h2><div class="card adGroup">'+rows.slice(queued).join('')+'</div>':'') : '<div class="empty">لا توجد إعلانات مطابقة</div>';
     controls();
