@@ -269,13 +269,15 @@ async function homePage() {
   const slots = nextSlots(s, 3);
   const metas = await Promise.all(slots.map(x => { const a = (st.slots || {})[x.key]; return a && !['none', 'missed'].includes(a) ? getJSON(`ads/${a}/meta.json`) : null; }));
   const pub = Object.keys(st.history || {}).length;
-  const modeTxt = !st.connected?.snap ? 'سناب غير مربوط' : s.mode === 'auto' ? 'النشر تلقائي' : 'النشر بعد موافقتك';
+  const connected=s.snap_provider==='bulkpublish' ? st.connected?.bulkpublish && st.bp_channels?.[s.bp_channel] : st.connected?.snap;
+  const modeTxt = !connected ? 'سناب غير مربوط' : !s.require_video_approval && s.mode === 'auto' ? 'النشر تلقائي' : 'النشر بعد موافقتك';
   let html = hero('المصباح إعلانات', `${s.paused ? '⏸ متوقف مؤقتاً' : modeTxt} · ${esc({ spotlight: 'سبوتلايت', story: 'القصة', both: 'سبوتلايت + القصة' }[s.snap_post] || '')}`) + '<div id="jobs"></div>';
+  if(s.require_video_approval) html+='<section id="reviewInbox" class="card" aria-live="polite">جارٍ تحميل فيديوهات المراجعة…</section>';
   slots.forEach((x, i) => {
     const m = metas[i];
     html += `<div class="card"><div class="row"><div class="grow"><div class="mut small">${x.day}</div><b style="font-size:20px">${fmtTime(x.time)}</b></div>${m ? chip(m.status) : '<span class="chip">لم يُجهَّز بعد</span>'}</div>`;
     if (m) html += `<a class="row" href="#ad/${m.id}"><div class="thumb" style="display:flex;align-items:center;justify-content:center;color:#fff">▶</div><div class="grow"><div class="ttl">${esc(m.product.name)}</div><div class="mut small">${m.product.price ? num(m.product.price) + ' ر.س' : ''}</div></div></a>` +
-      (m.status === 'ready' ? `<div class="btns"><a class="btn sec" href="#ad/${m.id}">عرض الإعلان</a><button class="btn ok" data-ok="${m.id}">موافق</button></div>` : '');
+      (m.status === 'ready' ? `<div class="btns"><a class="btn sec" href="#ad/${m.id}">عرض الإعلان</a></div>` : '');
     else if (i === 0) html += `<div class="mut">يبدأ تجهيزه قبل الموعد بـ ${num(s.prep_hours || 3)} ساعات، أو يمكنك تجهيزه الآن.</div><button class="btn" data-prep="${x.key}">تجهيز إعلان هذا الموعد الآن</button>`;
     html += '</div>';
   });
@@ -285,19 +287,37 @@ async function homePage() {
   if (!NATIVE() && pushOK() && localStorage.getItem('misbah_push') === null) html += `<a class="card" href="#settings" style="flex-direction:row;align-items:center"><b class="grow">🔔 فعّل الإشعارات ليصلك تنبيه عند جاهزية كل إعلان</b><span class="chip">فعّل</span></a>`;
   paint(html, 'home'); watchJobs();
   $$('[data-prep]').forEach(b => b.onclick = async () => { b.disabled = true; try { await dispatch('prepare', b.dataset.prep); toast('بدأ تجهيز الإعلان، وسيصلك إشعار عند الانتهاء'); } catch (e) { toast(e.message, 1); b.disabled = false; } });
-  $$('[data-ok]').forEach(b => b.onclick = () => approve(b.dataset.ok, true));
+  const inbox=$('#reviewInbox');
+  if(inbox) loadReviewInbox(inbox);
 }
 
-async function approve(aid, on) {
+async function loadReviewInbox(inbox){
   try {
-    await updJSON(`ads/${aid}/meta.json`, m => { m.approved = on; if (['ready', 'approved'].includes(m.status)) m.status = on ? 'approved' : 'ready'; });
+    const {all}=await adSnapshot();
+    if(!inbox.isConnected) return;
+    const ready=[...all.values()].filter(m=>m.status==='ready' || (m.status==='approved' && m.approved_version!==m.version))
+      .sort((a,b)=>String(b.updated).localeCompare(String(a.updated)));
+    inbox.innerHTML='<div class="row"><b class="grow">بانتظار موافقتك</b><span class="chip warn">'+num(ready.length)+'</span></div>'+
+      (ready.length?'<div class="mut small">افتح الفيديو ووافق عليه ليُنشر تلقائيًا في موعده.</div><div style="max-height:260px;overflow:auto">'+
+      ready.map(m=>`<a class="row" style="padding:10px 0" href="#ad/${esc(m.id)}"><div class="thumb" style="display:grid;place-items:center;color:white">▶</div><div class="grow"><div class="ttl">${esc(m.product.name)}</div><div class="mut small">${esc(m.slot || 'في قائمة الإعلانات')}</div></div><b>مراجعة</b></a>`).join('')+'</div>':'<div class="mut">لا توجد فيديوهات جديدة للمراجعة</div>');
+  } catch {if(inbox.isConnected) inbox.innerHTML='<a href="#ads">تعذّر تحميل المراجعات · عرض الإعلانات</a>';}
+}
+
+async function approve(aid, on, version) {
+  try {
+    await updJSON(`ads/${aid}/meta.json`, m => {
+      if(m.deleted || !['ready','approved'].includes(m.status) || m.version!==version) throw Error('تغيّرت نسخة الفيديو. افتحه مجددًا للمراجعة.');
+      m.approved=on; m.status=on?'approved':'ready';
+      if(on) m.approved_version=version; else delete m.approved_version;
+    });
     toast(on ? 'تمت الموافقة، وسيُنشر في موعده' : 'أُلغيت الموافقة'); route();
   } catch (e) { toast(e.message, 1); }
 }
 
 async function adPage(aid) {
   paint(hero('الإعلان', 'جارٍ التحميل…'), 'ads');
-  const m = await getJSON(`ads/${aid}/meta.json`);
+  const [m,policy] = await Promise.all([getJSONfresh(`ads/${aid}/meta.json`),settings(true)]);
+  const needsReview=policy.require_video_approval && (!m?.approved || m.approved_version!==m.version);
   if (!m) return paint(hero('الإعلان', '') + '<div class="empty">لم يُعثر على الإعلان</div>', 'ads');
   if (VID[aid]) { URL.revokeObjectURL(VID[aid]); delete VID[aid]; }
   const sc = m.script || {}, vo = sc.vo || {};
@@ -308,8 +328,8 @@ async function adPage(aid) {
    ${(m.warnings || []).length ? `<div class="card" style="border-color:var(--warn)"><b style="color:var(--warn)">ملاحظات على هذا الإعلان</b>${m.warnings.map(w => `<div class="mut small">• ${esc(w)}</div>`).join('')}<a class="btn sec" href="#settings">فحص الخدمات من الإعدادات</a></div>` : ''}
    ${m.error ? `<div class="card" style="border-color:var(--bad)"><b style="color:var(--bad)">حدث خطأ</b><div class="mut">${esc(m.error)}</div></div>` : ''}
    <div class="card">
-    ${m.status === 'ready' ? '<button class="btn ok" id="ok">موافقة، والنشر في الموعد</button>' : ''}
-    ${m.status === 'approved' && s0().mode !== 'auto' ? '<button class="btn sec" id="unok">إلغاء الموافقة</button>' : ''}
+    ${(m.status === 'ready' || (m.status==='approved' && needsReview)) ? '<button class="btn ok" id="ok">موافقة، والنشر في الموعد</button>' : ''}
+    ${m.status === 'approved' && !needsReview && s0().mode !== 'auto' ? '<button class="btn sec" id="unok">إلغاء الموافقة</button>' : ''}
     ${canVid && ['ready','approved'].includes(m.status) && m.scenes && vo.hook ? `<details><summary>إعادة تسجيل الصوت فقط</summary>
       <p class="mut">عدّل النطق أو أضف التشكيل عند الحاجة. تبقى الصورة والتوقيت كما هي، ويستهلك التسجيل رصيد مزوّد الصوت.</p>
       ${['hook','hero','specs','price','cta'].map(k=>vo[k]?`<textarea data-line="${k}" maxlength="1000">${esc(vo[k])}</textarea>`:'').join('')}
@@ -329,7 +349,7 @@ async function adPage(aid) {
   if (canVid) videoURL(aid).then(u => { const v = $('#v'); if (!u || !v) return; v.preload = 'metadata'; v.poster = `https://raw.githubusercontent.com/${cfg.owner}/${cfg.repo}/media/${aid}/ad.jpg`;
     v.onerror = () => { v.onerror = null; videoURL(aid, true).then(b => { if (b && $('#v')) $('#v').src = b; }); }; v.src = u; });
   const on = (id, fn) => { const b = $('#' + id); if (b) b.onclick = fn; };
-  on('ok', () => approve(aid, true)); on('unok', () => approve(aid, false));
+  on('ok', () => approve(aid, true, m.version)); on('unok', () => approve(aid, false, m.version));
   on('savevid', async () => {
     const b = $('#savevid'); if (b.disabled) return;                          // one save at a time
     const name = (m.product.name || 'ad').replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 40) + '.mp4';
@@ -365,7 +385,8 @@ async function adPage(aid) {
     const r = await shP;
     if (r && r.v === 'yes') { await dispatch('redo', aid, `template=${pickT} ${r.text}`.trim()); toast('جارٍ إعادة إنشاء الإعلان، وسيصلك إشعار عند الانتهاء'); }
   });
-  if ($('#now')) $('#now').disabled = !(['approved','ready'].includes(m.status) || (m.status==='failed' && m.failed_action==='publish'));
+  if ($('#now') && needsReview) $('#now').textContent='وافق على الفيديو أولًا';
+  if ($('#now')) $('#now').disabled = needsReview || !(['approved','ready'].includes(m.status) || (m.status==='failed' && m.failed_action==='publish'));
   on('now', async () => {
     const b=$('#now'); b.disabled=true;
     try {
@@ -622,8 +643,9 @@ async function settingsPage() {
     <b>مواعيد النشر كل يوم</b><div class="times" id="times"></div>
     <div class="row"><input type="time" id="newt" value="21:00"><button class="btn sec" id="addt" style="width:auto">إضافة موعد</button></div>
     <b>الأيام</b><div class="days" id="days">${DAYS.map((d, i) => `<button data-d="${i}">${d.replace('ال', '').slice(0, 4)}</button>`).join('')}</div>
-    <b>طريقة النشر</b>${seg('mode', s.mode, [['approve', 'بعد موافقتي'], ['auto', 'تلقائي']])}
+    ${s.require_video_approval ? '<b>النشر التلقائي بعد موافقتك</b><div class="mut">كل فيديو جديد أو معدّل ينتظر موافقتك، حتى عند النشر اليدوي. إذا فات الموعد، يمكن نشره خلال ٣ ساعات بعد الموافقة.</div>' : `    <b>طريقة النشر</b>${seg('mode', s.mode, [['approve', 'بعد موافقتي'], ['auto', 'تلقائي']])}
     <div id="noreview" style="${s.mode === 'auto' ? 'display:none' : ''}"><b>في حال عدم الموافقة قبل الموعد</b>${seg('if_no_review', s.if_no_review, [['skip', 'ينتظر موافقتي'], ['auto', 'يُنشر تلقائياً']])}</div>
+`}
     <b>مكان النشر في سناب شات</b>${seg('snap_post', s.snap_post, [['spotlight', 'سبوتلايت'], ['story', 'القصة'], ['both', 'الاثنين']])}
     <label class="f">مدة تجهيز الإعلان قبل الموعد (بالساعات)<input type="number" id="prep_hours" min="1" max="12" value="${esc(s.prep_hours || 3)}"></label>
     ${sw('paused', 'إيقاف مؤقت لكل النشر', s.paused)}
@@ -705,8 +727,8 @@ async function settingsPage() {
     <button class="btn sec" id="c_salla">اربط سلة ${conn.salla ? '✓' : ''}</button>
     <label class="f">Client ID لتطبيق سناب (من Business Manager)<input type="text" id="snap_client_id" dir="ltr" value="${esc(s.snap_client_id || '')}"></label>
     <label class="f">معرّف ملفك العام في سناب (Profile ID)<input type="text" id="snap_profile_id" dir="ltr" value="${esc(s.snap_profile_id || '')}"></label>
-    ${!conn.snap ? sw('autoOnLink','تشغيل النشر التلقائي عند ربط سناب',s.auto_on_snap_link !== false) : ''}
-    <div class="mut">عند تفعيل النشر التلقائي، يُرسل الإعلان في الموعد القادم دون انتظار موافقة. يمكنك أيضًا النشر الآن من الإعلان نفسه. يتطلب الربط صلاحيات النشر على الملف العام وإضافة SNAP_CLIENT_SECRET في أسرار GitHub.</div>
+    ${!conn.snap && !s.require_video_approval ? sw('autoOnLink','تشغيل النشر التلقائي عند ربط سناب',s.auto_on_snap_link !== false) : ''}
+    <div class="mut">الربط المباشر مع سناب يتطلب صلاحيات النشر على الملف العام وإضافة SNAP_CLIENT_SECRET في أسرار GitHub.</div>
     <button class="btn sec" id="c_snap">اربط سناب ${conn.snap ? '✓' : ''}</button>
     <div class="mut small">تُضاف الأسرار (Client Secret) في GitHub فقط، وليس هنا.</div>
    </div>
