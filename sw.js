@@ -1,8 +1,8 @@
 // App shell offline + notifications from the engine (Web Push). Data always comes fresh from GitHub.
-const C = 'misbah-v27';
-const SHELL = ['./', 'index.html', 'style.css?v=27', 'app.js?v=27', 'shop.js', 'ads.js?v=25', 'studio.html', 'studio.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'logo.png'];
+const C = 'misbah-v28';
+const SHELL = ['./', 'index.html', 'style.css?v=28', 'app.js?v=28', 'shop.js?v=28', 'ads.js?v=25', 'studio.html', 'studio.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'logo.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(SHELL))); self.skipWaiting(); });
-self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== C && x !== 'misbah-shop-1' && x !== 'misbah-mask-1').map(x => caches.delete(x))))); self.clients.claim(); });
+self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== C && x !== 'misbah-shop-2' && x !== 'misbah-mask-1').map(x => caches.delete(x))))); self.clients.claim(); });
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (u.origin !== location.origin || e.request.method !== 'GET') return;     // GitHub API: never cached

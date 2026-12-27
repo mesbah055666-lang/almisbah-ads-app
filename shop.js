@@ -8,12 +8,18 @@ async function mobileData(name) {
   if (!window.DecompressionStream) return null;
   const entry = shopFiles.get(url);
   if (entry && Date.now() - entry.at < 120000) return entry.value;
-  const disk = await caches.open('misbah-shop-1').catch(()=>null);
+  const disk = await caches.open('misbah-shop-2').catch(()=>null);
   const old = await disk?.match(url);
   async function update() {
-    const res = await fetch(url,{headers:{Authorization:'Bearer '+cfg.token, Accept:'application/vnd.github.raw'},cache:'no-store'});
-    if (!res.ok) throw Error('تعذّر تحديث بيانات المنتجات');
-    const bytes = await res.arrayBuffer();
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),15000);
+    let bytes;
+    try {
+      const res = await fetch(url,{headers:{Authorization:'Bearer '+cfg.token, Accept:'application/vnd.github.raw'},cache:'no-store',signal:controller.signal});
+      if(!res.ok) throw Error('تعذّر تحديث بيانات المنتجات');
+      bytes=await res.arrayBuffer();
+    } finally { clearTimeout(timeout); }
+
     const copy = new Response(bytes,{headers:{'x-time':String(Date.now())}});
     const value = await unpack(copy.clone());
     if (disk) await disk.put(url,copy).catch(()=>{});
@@ -53,40 +59,111 @@ function detailFor(id) {
   return detailLoads.get(key).then(data=>data?.[id]);
 }
 
-function showCardPhoto(el, p) {
-  const img = el.querySelector('img'), label=el.querySelector('.loadingText');
-  let urls = [...p.images], expanded=false, timer, attempt=0;
-  async function next() {
-    clearTimeout(timer);
-    if (!el.isConnected) return;
-    const n=++attempt;
-    if (!urls.length && !expanded) {
-      expanded=true;
-      const more=await detailFor(p.id).catch(()=>null);
-      urls=(more?.images || []).filter(u=>!p.images.includes(u));
+// Use a separate image for each attempt so a late event never completes a newer request.
+const cardHits=new Map();
+function cardImage(url, signal, timeout){
+  return new Promise(resolve=>{
+    const img=new Image();
+    img.referrerPolicy='no-referrer';
+    img.decoding='async';
+    img.alt='';
+    const stop=()=>finish(false);
+    const timer=setTimeout(()=>finish(img.naturalWidth>0),timeout);
+    function finish(ok){
+      clearTimeout(timer);
+      img.onload=img.onerror=null;
+      signal.removeEventListener('abort',stop);
+      if(!ok) img.removeAttribute('src');
+      resolve(ok?img:null);
     }
-    if (!urls.length) {
-      img.hidden=true;
-      label.textContent='افتح المنتج لإضافة صورة';
-      return;
-    }
-    img.onload=()=>{if(n===attempt){clearTimeout(timer);label.hidden=true;img.hidden=false;}};
-    img.onerror=()=>{if(n===attempt) next();};
-    img.src=urls.shift();
-    timer=setTimeout(()=>{if(n===attempt && !img.naturalWidth) next();},5500);
-  }
-  next();
+    if(signal.aborted) return stop();
+    signal.addEventListener('abort',stop,{once:true});
+    img.onload=()=>finish(img.naturalWidth>0);
+    img.onerror=stop;
+    img.src=url;
+  });
 }
 
-function watchCards(tiles, catalog) {
-  const observer = new IntersectionObserver(entries=>{
-    for (const {target,isIntersecting} of entries) {
-      if (!isIntersecting) continue;
-      observer.unobserve(target);
-      showCardPhoto(target,catalog.products[target.dataset.image]);
+async function showCardPhoto(el,p,signal,retry){
+  const label=el.querySelector('.loadingText');
+  const key=p.images[0];
+  const active=()=>el.isConnected && !signal.aborted;
+  label.textContent='تحميل الصورة…';
+  label.classList.remove('retryPhoto');
+  label.removeAttribute('role');
+  label.removeAttribute('tabindex');
+  const tried=new Set();
+  async function show(url,timeout){
+    if(!active() || !url || tried.has(url)) return false;
+    tried.add(url);
+    const image=await cardImage(url,signal,timeout);
+    if(!image || !active()) return false;
+    cardHits.set(key,url);
+    if(cardHits.size>400) cardHits.delete(cardHits.keys().next().value);
+    label.hidden=true;
+    el.querySelector('img').replaceWith(image);
+    el.dataset.loaded='1';
+    return true;
+  }
+  if(await show(cardHits.get(key)||key,6000) || !active()) return;
+  label.textContent='تجربة نسخة أخرى…';
+  let timer;
+  const more=p.images.length>1?p:await Promise.race([
+    detailFor(p.id).catch(()=>null),
+    new Promise(resolve=>{timer=setTimeout(()=>resolve(null),3000);})
+  ]);
+  clearTimeout(timer);
+  if(!active()) return;
+  const copies=[...new Set([key,...(more?.images||[])])].filter(u=>!tried.has(u));
+  for(const url of copies.slice(0,2)){
+    if(await show(url,5000) || !active()) return;
+  }
+  if(!copies.length && await show(key+(key.includes('?')?'&':'?')+'card=retry',5000)) return;
+  if(!active()) return;
+  label.textContent='↻ إعادة التحميل';
+  label.classList.add('retryPhoto');
+  label.setAttribute('role','button');
+  label.tabIndex=0;
+  label.onclick=e=>{
+    if(!label.classList.contains('retryPhoto')) return;
+    e.preventDefault();e.stopPropagation();cardHits.delete(key);retry();
+  };
+  label.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();label.click();}};
+}
+
+function watchCards(tiles,catalog){
+  const waiting=new Set(), running=new Map();
+  function pump(){
+    if(!tiles.isConnected) return;
+    while(waiting.size && running.size<4){
+      const el=waiting.values().next().value;
+      waiting.delete(el);
+      if(!el.isConnected || el.dataset.loaded || running.has(el)) continue;
+      const controller=new AbortController();
+      running.set(el,controller);
+      showCardPhoto(el,catalog.products[el.dataset.image],controller.signal,()=>enqueue(el))
+        .finally(()=>{
+          if(running.get(el)===controller) running.delete(el);
+          if(el.dataset.loaded) observer.unobserve(el);
+          pump();
+        });
     }
-  },{rootMargin:'300px'});
-  return observer;
+  }
+  function enqueue(el){waiting.add(el);pump();}
+  const observer=new IntersectionObserver(entries=>{
+    for(const {target,isIntersecting} of entries){
+      if(!isIntersecting){
+        waiting.delete(target);
+        running.get(target)?.abort();
+        running.delete(target);
+      }else if(!target.querySelector('.retryPhoto')) waiting.add(target);
+    }
+    pump();
+  },{rootMargin:'150px'});
+  return {observe:el=>observer.observe(el),disconnect(){
+    observer.disconnect();waiting.clear();
+    running.forEach(c=>c.abort());running.clear();
+  }};
 }
 
 function featureEditor(initial, initialText) {

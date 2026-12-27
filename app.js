@@ -232,7 +232,7 @@ async function watchJobs() {
       catch (e) { b.disabled = false; b.textContent = '✕'; toast('تعذّر الإلغاء: ' + e.message, 1); } });
     if (live.length || Date.now() - (+localStorage.getItem('misbah_kick') || 0) < 60e3) jobT = setTimeout(async () => { const was = !!$('#jobs .phase'); await watchJobs(); if (was && !$('#jobs .phase')) {
         CACHE.clear(); shopFiles.clear(); shopRefresh=true;
-        await caches.delete('misbah-shop-1').catch(()=>{});
+        await caches.delete('misbah-shop-2').catch(()=>{});
         if ($('#preview') && $('.stage').dataset.edited) return toast('انتهت العملية، احفظ تعديلات الصور قبل تحديث الصفحة');
         if ($('#adDock') && !$('#adDock').hidden) return toast('انتهت العملية. احفظ ترتيبك قبل تحديث الصفحة.');
         if ($('#tiles')) browse.y=window.scrollY;

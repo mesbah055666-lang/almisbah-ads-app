@@ -207,3 +207,4 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .hourGrid .on,.minuteGrid .on,#clockEdit .seg .on{background:var(--acc);color:white;border-color:transparent}
 #clockError{font-weight:700;font-size:14px}
 #scheduleSave{scroll-margin-bottom:110px}
+.photo .retryPhoto{animation:none;color:var(--acc);cursor:pointer;min-height:44px;display:flex;align-items:center}
