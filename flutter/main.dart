@@ -201,6 +201,12 @@ class _ShellState extends State<Shell> {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
+        try {
+          final closed = await _c.runJavaScriptReturningResult(
+            "(() => {const e=document.getElementById('clockEdit'); if(!e || e.hidden) return false; document.getElementById('cancelClock').click(); return true;})()");
+          if (closed == true || closed == 'true') return;
+        } catch (_) {}
+        if (!mounted) return;
         if (await _c.canGoBack()) { _c.goBack(); } else { SystemNavigator.pop(); }
       },
       child: Scaffold(

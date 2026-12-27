@@ -700,8 +700,23 @@ async function settingsPage() {
       <div class="mut small">اختر الحساب وطريقة النشر ثم احفظ الإعدادات. القصة وسبوتلايت معًا تُحسبان منشورين. مدة الفيديو من ٦ إلى ٦٠ ثانية للاثنين.</div>
       <button class="linkBtn" id="bpSave">حفظ الإعدادات</button>
     </div>
-    <b>مواعيد النشر كل يوم</b><div class="times" id="times"></div>
-    <div class="row"><input type="time" id="newt" value="21:00"><button class="btn sec" id="addt" style="width:auto">إضافة موعد</button></div>
+    <div class="row"><b class="grow">مواعيد النشر</b><span class="mut">بتوقيت السعودية</span></div>
+    <div id="times"></div>
+    <button class="btn sec" id="addt">＋ إضافة موعد</button>
+    <section id="clockEdit" hidden aria-label="تحديد موعد النشر">
+      <div class="row"><b class="grow" id="clockTitle"></b><button class="linkBtn" id="cancelClock">إلغاء</button></div>
+      <div class="digits" dir="ltr">
+        <label>الساعة<input id="hour" type="text" inputmode="numeric" maxlength="2" autocomplete="off"></label>
+        <strong>:</strong>
+        <label>الدقيقة<input id="minute" type="text" inputmode="numeric" maxlength="2" autocomplete="off"></label>
+      </div>
+      <div class="seg"><button data-period-clock="am">صباحًا</button><button data-period-clock="pm">مساءً</button></div>
+      <div class="hourGrid">${Array.from({length:12},(_,i)=>`<button data-hour="${i+1}">${num(i+1)}</button>`).join('')}</div>
+      <div class="mut">دقائق سريعة أو اكتب الدقيقة بالأعلى</div>
+      <div class="minuteGrid">${['00','15','30','45'].map(v=>`<button data-minute="${v}">${v}</button>`).join('')}</div>
+      <div id="clockError" role="alert" hidden></div>
+      <button class="btn" id="applyClock">اعتماد الموعد</button>
+    </section>
     <b>الأيام</b><div class="days" id="days">${DAYS.map((d, i) => `<button data-d="${i}">${d.replace('ال', '').slice(0, 4)}</button>`).join('')}</div>
     ${s.require_video_approval ? '<b>النشر التلقائي بعد موافقتك</b><div class="mut">كل فيديو جديد أو معدّل ينتظر موافقتك، حتى عند النشر اليدوي. إذا فات الموعد، يمكن نشره خلال ٣ ساعات بعد الموافقة.</div>' : `    <b>طريقة النشر</b>${seg('mode', s.mode, [['approve', 'بعد موافقتي'], ['auto', 'تلقائي']])}
     <div id="noreview" style="${s.mode === 'auto' ? 'display:none' : ''}"><b>في حال عدم الموافقة قبل الموعد</b>${seg('if_no_review', s.if_no_review, [['skip', 'ينتظر موافقتي'], ['auto', 'يُنشر تلقائياً']])}</div>
@@ -709,6 +724,7 @@ async function settingsPage() {
     <b>مكان النشر في سناب شات</b><div class="mut small">القصة العامة تستمر ٢٤ ساعة. اختيار الاثنين ينشئ منشورًا للقصة وآخر لسبوتلايت.</div>${seg('snap_post', s.snap_post, [['spotlight', 'سبوتلايت'], ['story', 'القصة'], ['both', 'الاثنين']])}
     <label class="f">مدة تجهيز الإعلان قبل الموعد (بالساعات)<input type="number" id="prep_hours" min="1" max="12" value="${esc(s.prep_hours || 3)}"></label>
     ${sw('paused', 'إيقاف مؤقت لكل النشر', s.paused)}
+    <button class="btn" id="scheduleSave">حفظ الإعدادات</button>
    </div>
    <h2>اختيار المنتجات</h2>
    <div class="card">
@@ -795,12 +811,70 @@ async function settingsPage() {
    </div>
    <button class="btn" id="save">حفظ الإعدادات</button>
    <div class="card"><div class="mut small">مربوط بـ ${esc(cfg.owner)}/${esc(cfg.repo)}</div><button class="btn sec" id="out">تسجيل الخروج من هذا الجهاز</button></div>`, 'settings');
-  const drawTimes = () => { $('#times').innerHTML = times.sort().map(t => `<span class="t">${fmtTime(t)}<button data-rm="${t}">×</button></span>`).join('') || '<span class="mut">لا توجد مواعيد</span>'; $$('[data-rm]').forEach(b => b.onclick = () => { times = times.filter(x => x !== b.dataset.rm); drawTimes(); }); };
+  const clockPanel=$('#clockEdit'), hour=$('#hour'), minute=$('#minute'), error=$('#clockError');
+  let editing=null, pm=true;
+  function drawTimes(){
+    $('#times').innerHTML=times.sort().map((t,i)=>`<div class="timeRow">
+      <button data-edit-time="${i}"><bdi dir="ltr">${fmtTime(t)}</bdi><span>تعديل</span></button>
+      <button data-rm="${i}" aria-label="حذف موعد ${fmtTime(t)}">حذف</button></div>`).join('');
+    $$('[data-edit-time]').forEach(b=>b.onclick=()=>openClock(times[+b.dataset.editTime]));
+    $$('[data-rm]').forEach(b=>b.onclick=()=>{
+      if(times.length<=1) return toast('اترك موعدًا واحدًا على الأقل أو أوقف النشر مؤقتًا',1);
+      times.splice(+b.dataset.rm,1);drawTimes();markTimes();
+    });
+  }
+  function markTimes(){
+    $('#scheduleSave').textContent='حفظ الإعدادات · تغييرات جديدة';
+  }
+  function highlightClock(){
+    error.hidden=true;
+    $$('button[data-hour],button[data-minute],button[data-period-clock]',clockPanel).forEach(b=>{
+      const d=b.dataset;
+      const active=d.hour ? hour.value!=='' && +d.hour===+hour.value : d.minute ? minute.value!=='' && +d.minute===+minute.value : (d.periodClock==='pm')===pm;
+      b.setAttribute('aria-pressed',String(active));b.classList.toggle('on',active);
+    });
+  }
+  function openClock(time){
+    editing=time;
+    const [h,m]=(time||'21:00').split(':');
+    hour.value=String(+h%12 || 12); minute.value=m; pm=+h>=12;
+    $('#clockTitle').textContent=time?'تعديل موعد النشر':'موعد نشر جديد';
+    clockPanel.hidden=false;$('#times').hidden=true;$('#addt').hidden=true;
+    highlightClock();
+    clockPanel.scrollIntoView({block:'nearest'});
+  }
+  function closeClock(){
+    clockPanel.hidden=true;$('#times').hidden=false;$('#addt').hidden=false;
+  }
+  for(const field of [hour,minute]){
+    field.onfocus=()=>field.select();
+    field.oninput=()=>{
+      field.value=field.value.replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)%16)).replace(/\D/g,'').slice(0,2);
+      highlightClock();
+    };
+    field.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(field===hour) minute.focus();else $('#applyClock').click();}};
+  }
+  $$('[data-period-clock]').forEach(b=>b.onclick=()=>{pm=b.dataset.periodClock==='pm';highlightClock();});
+  $$('[data-hour]').forEach(b=>b.onclick=()=>{hour.value=b.dataset.hour;highlightClock();});
+  $$('[data-minute]').forEach(b=>b.onclick=()=>{minute.value=b.dataset.minute;highlightClock();});
+  $('#addt').onclick=()=>openClock(null);
+  $('#cancelClock').onclick=closeClock;
+  function acceptClock(){
+    const fail=msg=>{error.textContent=msg;error.hidden=false;clockPanel.scrollIntoView({block:'nearest'});return false;};
+    if(!hour.value || +hour.value<1 || +hour.value>12) return fail('اختر ساعة بين ١ و١٢');
+    if(!minute.value || +minute.value>59) return fail('أدخل دقيقة بين ٠ و٥٩');
+    const value=String(+hour.value%12+(pm?12:0)).padStart(2,'0')+':'+minute.value.padStart(2,'0');
+    if(value!==editing && times.includes(value)) return fail('هذا الموعد موجود مسبقًا');
+    if(editing) times[times.indexOf(editing)]=value;
+    else times.push(value);
+    closeClock();drawTimes();markTimes();return true;
+  }
+  $('#applyClock').onclick=()=>{if(acceptClock()) $('#scheduleSave').scrollIntoView({block:'nearest'});};
+  $('#scheduleSave').onclick=()=>$('#save').click();
   const drawDays = () => $$('#days button').forEach(b => b.classList.toggle('on', days.includes(+b.dataset.d)));
   drawTimes(); drawDays();
   bindLevel('defaultVoice');
   usagePanel($('#usagePanel'));
-  $('#addt').onclick = () => { const v = $('#newt').value; if (v && !times.includes(v)) times.push(v); drawTimes(); };
   $$('#days button').forEach(b => b.onclick = () => { const d = +b.dataset.d; days = days.includes(d) ? days.filter(x => x !== d) : [...days, d]; drawDays(); });
   $$('#sw button').forEach(b => b.onclick = () => { $$('#sw button,#sw .custom').forEach(x => x.classList.remove('on')); b.classList.add('on'); applyTheme({ ...theme(), name: THEMES[+b.dataset.i].name }); });
   $('#th_hexgo').onclick = () => { const v = normHex($('#th_hex').value); if (!v) return toast('كود اللون غير صحيح. مثال صحيح: ‎#3120FF', 1); const c = $('#th_custom'); c.value = v; c.dispatchEvent(new Event('input')); toast('طُبّق اللون.'); };
@@ -911,6 +985,7 @@ async function settingsPage() {
   };
   $('#out').onclick = async () => { if (await ask('هل تريد تسجيل الخروج من هذا الجهاز؟', 'تسجيل الخروج')) { localStorage.removeItem('misbah_cfg'); native({ type: 'logout' }); cfgSent = false; cfg = {}; location.hash = '#setup'; route(); } };
   $('#save').onclick = async () => {
+    if(!clockPanel.hidden && !acceptClock()) return;
     if (!times.length) return toast('يرجى إضافة موعد نشر واحد على الأقل', 1);
     const useBP=$('[data-seg=snap_provider] .on').dataset.val==='bulkpublish';
     if(useBP && !channel.value) return toast('افحص اتصال BulkPublish واختر حساب سناب',1);
@@ -939,7 +1014,7 @@ async function settingsPage() {
         x.hashtags = $('#hashtags').value.split(/\s+/).filter(Boolean).map(h => h.startsWith('#') ? h : '#' + h);
         x.publish_times = times.sort(); x.days = days.sort();
       });
-      S = null; toast('تم حفظ الإعدادات');
+      S = null; $('#scheduleSave').textContent='حفظ الإعدادات'; toast('تم حفظ الإعدادات');
     } catch (e) { toast(e.message, 1); }
     b.disabled = false;
   };
