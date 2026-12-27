@@ -51,7 +51,8 @@ internal object ScheduleCheck {
                     val aid = state.optJSONObject("slots")?.optString(key,"") ?: ""
                     if (aid.isEmpty() && delta < 2700000L) return true
                     if (delta < 0 || !aid.matches(Regex("[0-9]{8}-[a-f0-9]{6}"))) continue
-                    if (state.optJSONObject("connected")?.has("snap") != true) continue
+                    val provider = if (settings.optString("snap_provider") == "bulkpublish") "bulkpublish" else "snap"
+                    if (state.optJSONObject("connected")?.has(provider) != true) continue
                     val ad = read("ads/$aid/meta")
                     if (ad.optBoolean("deleted")) continue
                     val status = ad.optString("status")

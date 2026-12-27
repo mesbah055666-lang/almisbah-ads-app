@@ -315,6 +315,7 @@ async function adPage(aid) {
       ${['hook','hero','specs','price','cta'].map(k=>vo[k]?`<textarea data-line="${k}" maxlength="1000">${esc(vo[k])}</textarea>`:'').join('')}
       <button class="btn" id="revoice">إعادة تسجيل الصوت فقط</button></details>`:''}
     <div class="btns">${m.status !== 'published' ? '<button class="btn sec" id="redo">إعادة الإنشاء بملاحظة</button><button class="btn" id="now">النشر الآن</button>' : ''}</div>
+    ${m.bp_job && !m.published ? '<div class="mut">BulkPublish · '+Object.entries(m.bp_job.posts).map(([k,v])=>(k==='story'?'القصة':'سبوتلايت')+' #'+esc(v.id)+' · '+esc(v.status)).join(' / ')+'</div>' : ''}
     ${m.snap ? `<div class="kv"><b>سناب</b><span>${m.snap.spotlight_id ? 'سبوتلايت: ' + esc(m.snap.spotlight_status || 'SUBMITTED') : ''} ${m.snap.story_id ? '· القصة ✓' : ''}</span></div>` : ''}
    </div>
    ${canVid ? `<div class="card"><b>الموسيقى</b><div class="mut small">القالب: <b>${esc(tplName(m.template))}</b> · الفكرة: ${esc(((m.script || {}).angle) || '—')} · المؤثرات: ${esc({ punchy: 'قوية', soft: 'ناعمة', cinematic: 'سينمائية', retro: 'ريترو' }[m.sfx_pack] || '—')}</div><div class="mut small">الحالية: ${esc({ ai: 'موسيقى AI' }[m.music_used] || (String(m.music_used || '').startsWith('beat') ? 'إيقاع تلقائي (' + String(m.music_used).slice(6) + ')' : m.music_used) || 'بدون')} · المؤثرات: ${m.sfx ? 'موجودة' : 'بدون'}</div>
@@ -369,9 +370,12 @@ async function adPage(aid) {
     const b=$('#now'); b.disabled=true;
     try {
       const st=await getJSONfresh('state.json',{});
-      if (!st.connected?.snap) {
+      const config=await getJSONfresh('settings.json',{});
+      const bulk=config.snap_provider==='bulkpublish';
+      const account=bulk && st.connected?.bulkpublish && st.bp_channels?.[config.bp_channel];
+      if (bulk ? !account : !st.connected?.snap) {
         if (await ask('اربط ملف سناب العام أولًا ثم ارجع للإعلان للنشر اليدوي.','فتح الإعدادات')) location.hash='#settings';
-      } else if (await ask('نشر هذا الإعلان على سناب الآن وإزالته من طابور الانتظار؟','نشر الآن')) {
+      } else if (await ask('نشر هذا الإعلان على سناب الآن'+(bulk?' عبر BulkPublish لحساب '+esc(account):'')+' وإزالته من طابور الانتظار؟','نشر الآن')) {
         await dispatch('publish',aid);
         toast('بدأ إرسال الإعلان إلى سناب');
         return;
@@ -605,6 +609,16 @@ async function settingsPage() {
    <div class="card" id="pushcard"><div class="mut">جارٍ التحقق…</div></div>
    <h2>النشر</h2>
    <div class="card">
+    <b>ربط سناب شات</b>
+    ${seg('snap_provider',s.snap_provider || 'direct',[['bulkpublish','BulkPublish'],['direct','سناب مباشر']])}
+    <div id="bpPanel" ${s.snap_provider==='bulkpublish'?'':'hidden'}>
+      <div class="mut small">أضف مفتاح النشر في أسرار GitHub باسم <b dir="ltr">BULKPUBLISH_API_KEY</b>. الفحص يقرأ قنوات سناب فقط.</div>
+      <button class="btn sec" id="checkBP">فحص اتصال BulkPublish</button>
+      <p class="mut" id="bpResult" role="status"></p>
+      <label class="f">حساب المتجر<select id="bpChannel"></select></label>
+      <div class="mut small">اختر الحساب وطريقة النشر ثم احفظ الإعدادات. القصة وسبوتلايت معًا تُحسبان منشورين. مدة الفيديو من ٦ إلى ٦٠ ثانية للاثنين.</div>
+      <button class="linkBtn" id="bpSave">حفظ الإعدادات</button>
+    </div>
     <b>مواعيد النشر كل يوم</b><div class="times" id="times"></div>
     <div class="row"><input type="time" id="newt" value="21:00"><button class="btn sec" id="addt" style="width:auto">إضافة موعد</button></div>
     <b>الأيام</b><div class="days" id="days">${DAYS.map((d, i) => `<button data-d="${i}">${d.replace('ال', '').slice(0, 4)}</button>`).join('')}</div>
@@ -746,6 +760,35 @@ async function settingsPage() {
     if ($('#autoOnLink')) $('#autoOnLink').checked=b.dataset.val==='auto';
   } }));
   showVoice(); pushCard(); drawTracks(s);
+  const panel=$('#bpPanel'), result=$('#bpResult'), channel=$('#bpChannel'), check=$('#checkBP');
+  $('[data-seg=snap_provider]').addEventListener('click',()=>{
+    panel.hidden=$('[data-seg=snap_provider] .on').dataset.val!=='bulkpublish';
+  });
+  function showChannels(state){
+    const options=Object.entries(state?.bp_channels || {});
+    const prev=channel.value || s.bp_channel;
+    channel.replaceChildren(new Option('اختر حساب سناب',''));
+    for(const [id,name] of options) channel.add(new Option(name+' · '+id,id,false,id===String(prev)));
+    result.textContent=state?.bp_error || (options.length?'✓ تم العثور على قنوات سناب':'اضغط فحص الاتصال لجلب حساباتك.');
+  }
+  showChannels(st);
+  $('#bpSave').onclick=()=>$('#save').click();
+  check.onclick=async()=>{
+    check.disabled=true;
+    try{
+      const before=await getJSONfresh('state.json',{});
+      await dispatch('bp_check');
+      result.textContent='جارٍ فحص الاتصال… يمكنك العودة للإعدادات لاحقًا.';
+      for(let i=0;i<30;i++){
+        await new Promise(resolve=>setTimeout(resolve,6000));
+        if(!panel.isConnected) return;
+        const next=await getJSONfresh('state.json',{});
+        if(next.bp_checked!==before.bp_checked){showChannels(next);return;}
+      }
+      result.textContent='تأخر الفحص. افتح الإعدادات بعد اكتمال مهمة GitHub.';
+    } catch(e){result.textContent=e.message;}
+    finally {check.disabled=false;}
+  };
   $('#addtrack').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     toast('جارٍ رفع المقطع…');
@@ -784,9 +827,15 @@ async function settingsPage() {
   $('#out').onclick = async () => { if (await ask('هل تريد تسجيل الخروج من هذا الجهاز؟', 'تسجيل الخروج')) { localStorage.removeItem('misbah_cfg'); native({ type: 'logout' }); cfgSent = false; cfg = {}; location.hash = '#setup'; route(); } };
   $('#save').onclick = async () => {
     if (!times.length) return toast('يرجى إضافة موعد نشر واحد على الأقل', 1);
+    const useBP=$('[data-seg=snap_provider] .on').dataset.val==='bulkpublish';
+    if(useBP && !channel.value) return toast('افحص اتصال BulkPublish واختر حساب سناب',1);
     const b = $('#save'); b.disabled = true;
     try {
       await updJSON('settings.json', x => {
+        if(useBP){
+          if(x.snap_provider!=='bulkpublish' || x.bp_channel!==channel.value) x.bp_since=new Date().toISOString();
+          x.bp_channel=channel.value;
+        }
         $$('[data-seg]').forEach(g => { const on = $('.on', g); if (on) x[g.dataset.seg] = on.dataset.val; });   // nothing picked = keep the saved value
         if ($('#autoOnLink')) x.auto_on_snap_link=$('#autoOnLink').checked;
         x.music_mode = $('#music_mode').value;
