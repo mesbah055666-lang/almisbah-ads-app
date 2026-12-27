@@ -19,7 +19,7 @@ async function libAds() {     // full ad templates from the creative library (li
 }
 const STATUS = { new: ['جديد', ''], making: ['قيد التجهيز', 'warn'], ready: ['بانتظار موافقتك', 'warn'], approved: ['تمت الموافقة', 'ok'],
   publishing: ['جارٍ النشر', 'warn'], published: ['منشور', 'ok'], failed: ['تعذّر', 'bad'], skipped: ['فات موعده', 'bad'] };
-const ACTION_AR = { revoice: "تسجيل التعليق الصوتي", voices: 'تحديث قائمة الأصوات', add_text: 'إعلان من نص', diag: 'فحص الخدمات', lib_index: 'تحديث فهرس المكتبة', remix: 'تغيير الموسيقى', push_setup: 'تجهيز الإشعارات', push_test: 'إشعار تجريبي', oauth: 'إكمال الربط', sync: 'تحديث المنتجات من سلة', add_url: 'إعلان من رابط', make: 'إنشاء الإعلان', redo: 'إعادة إنشاء الإعلان', make_product: 'إنشاء إعلان لمنتج',
+const ACTION_AR = { voice_level:"تعديل مستوى المتحدثة", revoice: "تسجيل التعليق الصوتي", voices: 'تحديث قائمة الأصوات', add_text: 'إعلان من نص', diag: 'فحص الخدمات', lib_index: 'تحديث فهرس المكتبة', remix: 'تغيير الموسيقى', push_setup: 'تجهيز الإشعارات', push_test: 'إشعار تجريبي', oauth: 'إكمال الربط', sync: 'تحديث المنتجات من سلة', add_url: 'إعلان من رابط', make: 'إنشاء الإعلان', redo: 'إعادة إنشاء الإعلان', make_product: 'إنشاء إعلان لمنتج',
   prepare: 'تجهيز إعلان الموعد', publish: 'النشر على سناب', remind: 'تذكير', expire: 'موعد فائت', tick: 'فحص المواعيد', check: 'فحص المواعيد' };
 
 // ------------------------------------------------------------------ appearance (saved on this device)
@@ -198,7 +198,7 @@ function phaseHTML(p, run) {
   const steps = (p && p.steps) || [], cur = steps[steps.length - 1];
   const action = run.display_title.split(' ')[0];
   const keys = action === 'sync' ? (run.display_title.trim() === 'sync' ? ['categories','products','sync'] : ['products','sync'])
-    : action === 'revoice' ? ['voice','mix','save','sync'] : PHASE_ORDER.filter(k => k !== 'music' || steps.some(x => x.key === 'music'));
+    : action==='voice_level'?['mix','save','sync'] : action === 'revoice' ? ['voice','mix','save','sync'] : PHASE_ORDER.filter(k => k !== 'music' || steps.some(x => x.key === 'music'));
   const idx = cur ? Math.max(0, keys.indexOf(cur.key)) : -1;
   let pct = idx < 0 ? 3 : Math.round(100 * idx / keys.length);
   if (cur && cur.total) pct += Math.round(100 / keys.length * cur.done / cur.total);
@@ -330,13 +330,17 @@ async function adPage(aid) {
    <div class="card">
     ${(m.status === 'ready' || (m.status==='approved' && needsReview)) ? '<button class="btn ok" id="ok">موافقة، والنشر في الموعد</button>' : ''}
     ${m.status === 'approved' && !needsReview && s0().mode !== 'auto' ? '<button class="btn sec" id="unok">إلغاء الموافقة</button>' : ''}
+    ${canVid && ['ready','approved'].includes(m.status) && !m.bp_job && (!m.music_used||m.music_stem) ? `<div>
+      ${levelSlider('voiceLevel','مستوى صوت المتحدثة',m.voice_percent||100)}
+      <p class="mut small">١٠٠٪ هو الصوت الأصلي. يُعدّل الصوت فقط دون إعادة التسجيل، ويلزم اعتماد النسخة الجديدة.</p>
+      <button class="btn sec" id="saveLevel" disabled>تطبيق مستوى الصوت</button></div>`:''}
     ${canVid && ['ready','approved'].includes(m.status) && m.scenes && vo.hook ? `<details><summary>إعادة تسجيل الصوت فقط</summary>
       <p class="mut">عدّل النطق أو أضف التشكيل عند الحاجة. تبقى الصورة والتوقيت كما هي، ويستهلك التسجيل رصيد مزوّد الصوت.</p>
       ${['hook','hero','specs','price','cta'].map(k=>vo[k]?`<textarea data-line="${k}" maxlength="1000">${esc(vo[k])}</textarea>`:'').join('')}
       <button class="btn" id="revoice">إعادة تسجيل الصوت فقط</button></details>`:''}
     <div class="btns">${m.status !== 'published' ? '<button class="btn sec" id="redo">إعادة الإنشاء بملاحظة</button><button class="btn" id="now">النشر الآن</button>' : ''}</div>
     ${m.bp_job && !m.published ? '<div class="mut">BulkPublish · '+Object.entries(m.bp_job.posts).map(([k,v])=>(k==='story'?'القصة':'سبوتلايت')+' #'+esc(v.id)+' · '+esc(v.status)).join(' / ')+'</div>' : ''}
-    ${m.snap ? `<div class="kv"><b>سناب</b><span>${m.snap.spotlight_id ? 'سبوتلايت: ' + esc(m.snap.spotlight_status || 'SUBMITTED') : ''} ${m.snap.story_id ? '· القصة ✓' : ''}</span></div>` : ''}
+    ${m.snap?.provider==='bulkpublish' ? `<div class="kv"><b>سناب</b><span>${m.snap.story_id?'القصة ✓ ':''}${m.snap.spotlight_id?'سبوتلايت ✓':''}</span></div>` : m.snap ? `<div class="kv"><b>سناب</b><span>${m.snap.spotlight_id ? 'سبوتلايت: ' + esc(m.snap.spotlight_status || 'SUBMITTED') : ''} ${m.snap.story_id ? '· القصة ✓' : ''}</span></div>` : ''}
    </div>
    ${canVid ? `<div class="card"><b>الموسيقى</b><div class="mut small">القالب: <b>${esc(tplName(m.template))}</b> · الفكرة: ${esc(((m.script || {}).angle) || '—')} · المؤثرات: ${esc({ punchy: 'قوية', soft: 'ناعمة', cinematic: 'سينمائية', retro: 'ريترو' }[m.sfx_pack] || '—')}</div><div class="mut small">الحالية: ${esc({ ai: 'موسيقى AI' }[m.music_used] || (String(m.music_used || '').startsWith('beat') ? 'إيقاع تلقائي (' + String(m.music_used).slice(6) + ')' : m.music_used) || 'بدون')} · المؤثرات: ${m.sfx ? 'موجودة' : 'بدون'}</div>
      <select id="mus"><option value="">جارٍ تحميل المقاطع…</option></select><button class="btn sec" id="remix">تغيير الموسيقى (دقيقة تقريباً)</button></div>` : ''}
@@ -365,6 +369,25 @@ async function adPage(aid) {
     const a = document.createElement('a'); a.href = u; a.download = name; a.click();
   });
   if ($('#mus')) tracks().then(list => { $('#mus').innerHTML = '<option value="ai">تأليف موسيقى جديدة بالذكاء الاصطناعي</option><option value="beat">إيقاع تلقائي مجاني</option><option value="none">بدون موسيقى</option>' + list.map(t => `<option value="${esc(t.name)}" ${t.name === m.music_used ? 'selected' : ''}>${esc(t.name)}</option>`).join(''); }).catch(() => {});
+  if($('#voiceLevel')){
+    const slider=$('#voiceLevel'), save=$('#saveLevel');
+    bindLevel('voiceLevel',level=>{save.disabled=level===(m.voice_percent||100);});
+    save.onclick=async()=>{
+      save.disabled=true;
+      try{
+        if(m.approved){
+          await updJSON(`ads/${aid}/meta.json`, current=>{
+            if(current.status!=='approved'||current.version!==m.version) throw Error('تغيّرت النسخة. أعد فتح الفيديو.');
+            current.approved=false;current.status='ready';delete current.approved_version;
+          });
+        }
+        await dispatch('voice_level',aid,JSON.stringify({percent:Number(slider.value),version:m.version}));
+        slider.disabled=true;
+        for(const id of ['ok','unok','now']) if($('#'+id)) $('#'+id).disabled=true;
+        toast('جارٍ ضبط الصوت، راجع النسخة الجديدة قبل النشر');
+      }catch(e){save.disabled=false;toast(e.message,1);}
+    };
+  }
   on('revoice', async () => {
     const legacy = !!m.music_used && !m.music_stem;
     if (legacy && !await ask('لا يوجد مسار موسيقى منفصل لهذا الإعلان القديم. هل تتابع بالصوت الجديد والمؤثرات فقط؟','متابعة بدون موسيقى')) return;
@@ -607,6 +630,42 @@ async function queueProducts(ids) {
   toast('تمت الإضافة للمواعيد القادمة حسب ترتيب الاختيار');
 }
 
+function levelSlider(id,title,value){
+  return `<label class="f">${title} <b id="${id}Text" style="color:var(--acc)">${num(value)}٪</b><input type="range" dir="ltr" min="50" max="250" step="10" id="${id}" value="${Number(value)}"></label>`;
+}
+function bindLevel(id,changed){
+  const slider=$('#'+id);
+  slider.oninput=()=>{
+    $('#'+id+'Text').textContent=num(slider.value)+'٪';
+    if(changed) changed(Number(slider.value));
+  };
+}
+async function usagePanel(box){
+  box.textContent='جارٍ قراءة الاستهلاك…';
+  try{
+    const data=await getJSONfresh('usage.json',{});
+    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Riyadh'}).format(new Date());
+    function draw(period){
+      const totals={};
+      for(const [day,row] of Object.entries(data.days||{})){
+        if(!day.startsWith(period==='day'?today:today.slice(0,7))) continue;
+        for(const [k,v] of Object.entries(row)) totals[k]=(totals[k]||0)+Number(v);
+      }
+      const t=totals, tokens=(t.inputs||0)+(t.outputs||0)+(t.cached||0)+(t.cache_writes||0);
+      box.innerHTML=`<div class="row"><b class="grow">استهلاك التطبيق</b><button class="linkBtn" id="reloadUsage">↻ تحديث</button></div>
+        <div class="seg"><button data-period="month">هذا الشهر</button><button data-period="day">اليوم</button></div>
+        <div class="row"><b class="grow">Claude</b><span class="chip">${num(tokens)} توكن</span></div>
+        <div class="mut small">${num(t.inputs)} إدخال · ${num(t.outputs)} إخراج · ${num((t.cached||0)+(t.cache_writes||0))} تخزين مؤقت · ${num(t.claude_calls)} طلب</div>
+        <div class="row"><b class="grow">ElevenLabs</b><span class="chip">${num(t.chars)} حرف</span></div>
+        <div class="mut small">${num(t.voice_calls)} طلب صوت · ${num(Math.round((t.music_ms||0)/1000))} ثانية موسيقى مطلوبة${t.metered_calls?' · '+num(t.credits)+' وحدة حسب '+num(t.metered_calls)+' طلب أبلغ عن التكلفة':''}</div>
+        <div class="mut small">${data.since?'بدأ العد '+esc(data.since)+' بتوقيت السعودية.':'يبدأ العد من أول استخدام بعد التحديث.'} الأرقام تخص طلبات التطبيق المسجّلة فقط.</div>`;
+      $$('[data-period]',box).forEach(b=>{b.classList.toggle('on',b.dataset.period===period);b.onclick=()=>draw(b.dataset.period);});
+      $('#reloadUsage',box).onclick=()=>usagePanel(box);
+    }
+    draw('month');
+  }catch{box.textContent='تعذّر تحميل الاستهلاك. أعد فتح الإعدادات.';}
+}
+
 async function settingsPage() {
   paint(hero('الإعدادات', 'جارٍ التحميل…'), 'settings');
   const [s, st] = await Promise.all([settings(true), getJSON('state.json', {})]);
@@ -615,6 +674,7 @@ async function settingsPage() {
   const sw = (id, t, on) => `<label class="switch">${t}<input type="checkbox" id="${id}" ${on ? 'checked' : ''}></label>`;
   let times = [...(s.publish_times || ['18:00'])], days = [...(s.days || [0, 1, 2, 3, 4, 5, 6])];
   paint(hero('الإعدادات', esc(s.brand || '')) + `
+   <section class="card" id="usagePanel"></section>
    <h2>مظهر التطبيق</h2>
    <div class="card">
     <b>اللون الرئيسي</b>
@@ -646,7 +706,7 @@ async function settingsPage() {
     ${s.require_video_approval ? '<b>النشر التلقائي بعد موافقتك</b><div class="mut">كل فيديو جديد أو معدّل ينتظر موافقتك، حتى عند النشر اليدوي. إذا فات الموعد، يمكن نشره خلال ٣ ساعات بعد الموافقة.</div>' : `    <b>طريقة النشر</b>${seg('mode', s.mode, [['approve', 'بعد موافقتي'], ['auto', 'تلقائي']])}
     <div id="noreview" style="${s.mode === 'auto' ? 'display:none' : ''}"><b>في حال عدم الموافقة قبل الموعد</b>${seg('if_no_review', s.if_no_review, [['skip', 'ينتظر موافقتي'], ['auto', 'يُنشر تلقائياً']])}</div>
 `}
-    <b>مكان النشر في سناب شات</b>${seg('snap_post', s.snap_post, [['spotlight', 'سبوتلايت'], ['story', 'القصة'], ['both', 'الاثنين']])}
+    <b>مكان النشر في سناب شات</b><div class="mut small">القصة العامة تستمر ٢٤ ساعة. اختيار الاثنين ينشئ منشورًا للقصة وآخر لسبوتلايت.</div>${seg('snap_post', s.snap_post, [['spotlight', 'سبوتلايت'], ['story', 'القصة'], ['both', 'الاثنين']])}
     <label class="f">مدة تجهيز الإعلان قبل الموعد (بالساعات)<input type="number" id="prep_hours" min="1" max="12" value="${esc(s.prep_hours || 3)}"></label>
     ${sw('paused', 'إيقاف مؤقت لكل النشر', s.paused)}
    </div>
@@ -694,6 +754,7 @@ async function settingsPage() {
    </div>
    <h2>الصوت</h2>
    <div class="card">
+    ${levelSlider('defaultVoice','مستوى المتحدثة للإعلانات الجديدة',s.voice_percent||100)}
     ${seg('voice_provider', s.voice_provider, [['elevenlabs', 'ElevenLabs'], ['lahajati', 'لهجاتي'], ['edge', 'مجاني'], ['none', 'بدون']])}
     <label class="f">سرعة الإلقاء: <b id="spv">×${Number(s.speech_speed || 1.25).toFixed(2)}</b><input type="range" id="speech_speed" min="0.9" max="1.8" step="0.05" value="${esc(s.speech_speed || 1.25)}"></label>
     <div class="mut small">١٫٠ سرعة الكلام الطبيعية، و١٫٢٥ أسرع بوضوح (الافتراضي)، و١٫٥ فما فوق سريع جداً.</div>
@@ -737,6 +798,8 @@ async function settingsPage() {
   const drawTimes = () => { $('#times').innerHTML = times.sort().map(t => `<span class="t">${fmtTime(t)}<button data-rm="${t}">×</button></span>`).join('') || '<span class="mut">لا توجد مواعيد</span>'; $$('[data-rm]').forEach(b => b.onclick = () => { times = times.filter(x => x !== b.dataset.rm); drawTimes(); }); };
   const drawDays = () => $$('#days button').forEach(b => b.classList.toggle('on', days.includes(+b.dataset.d)));
   drawTimes(); drawDays();
+  bindLevel('defaultVoice');
+  usagePanel($('#usagePanel'));
   $('#addt').onclick = () => { const v = $('#newt').value; if (v && !times.includes(v)) times.push(v); drawTimes(); };
   $$('#days button').forEach(b => b.onclick = () => { const d = +b.dataset.d; days = days.includes(d) ? days.filter(x => x !== d) : [...days, d]; drawDays(); });
   $$('#sw button').forEach(b => b.onclick = () => { $$('#sw button,#sw .custom').forEach(x => x.classList.remove('on')); b.classList.add('on'); applyTheme({ ...theme(), name: THEMES[+b.dataset.i].name }); });
@@ -864,6 +927,7 @@ async function settingsPage() {
         ['eleven_voice_ids', 'lahajati_voice_ids'].forEach(k => { x[k] = $('#' + k).value.split(/[\s,]+/).filter(Boolean); });
         const dv = ($('[name=dvoice]:checked') || {}).value; x.eleven_voice_id = dv && x.eleven_voice_ids.includes(dv) ? dv : (x.eleven_voice_ids.includes(s.eleven_voice_id) ? s.eleven_voice_id : x.eleven_voice_ids[0] || '');
         if ($$('[name=tamcat]').length) x.tamara_categories = $$('[name=tamcat]:checked').map(c => c.value);
+        x.voice_percent=Number($('#defaultVoice').value);
         x.speech_speed = Number($('#speech_speed').value); x.pace_vary = $('#pace_vary').checked; x.voice_rotate = $('#voice_rotate').checked; x.lahajati_voice_id = x.lahajati_voice_ids[0] || '';
         x.sfx_pack = $('#sfx_pack').value;
         x.mix_rate = Number($('#mix_rate').value); x.legacy_share = Number($('#legacy_share').value); x.industry = $('#industry').value; x.ai_compose = $('#ai_compose').checked;
