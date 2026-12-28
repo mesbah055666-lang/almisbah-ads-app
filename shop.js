@@ -272,7 +272,7 @@ async function removeBackdrop(canvas, smart, progress) {
     }
     // A uniform studio border and a plausible foreground need no model download.
     usable=n>count*.025 && n<count*.975;
-    clean = n>count*.08 && n<count*.95 && edge.every(i=>distance(i)<12);
+    clean = n>count*.08 && n<count*.95 && (edge.every(i=>distance(i)<12) || (Math.min(r,g,b)>240 && edge.filter(i=>distance(i)<12).length>edge.length*.8));
   } else if(!smart) throw Error('الخلفية متعددة الألوان، جرّب القص الذكي');
   if(smart && !clean) {
     progress?.('جارٍ تشغيل نموذج القص…',true);
@@ -378,7 +378,7 @@ function aiBackdrop(canvas,active,progress) {
 async function maskCache(src, output) {
   if (!/^https:\/\/(cdn\.salla\.sa|cdn\.files\.salla\.network)\//.test(src)) return;
   try {
-    const cache=await caches.open('misbah-mask-1');
+    const cache=await caches.open('misbah-mask-2');
     if (!output) {
       const response=await cache.match(src);
       return response?.text();

@@ -1,4 +1,4 @@
-/* المصباح إعلانات — استوديو المكتبات الإبداعية (لوحة تحكم تعمل من المتصفح).
+/* المصباح إعلانات — استوديو المصباح (لوحة تحكم تعمل من المتصفح).
    كل قالب وعنصر ملف JSON في مستودع المحرك (library/…)، فإضافة القوالب لا تتطلب أي تعديل في الكود.
    الاتصال بـ GitHub يُحفظ على هذا الجهاز فقط (نفس اتصال تطبيق الجوال إن كان على نفس المتصفح). */
 'use strict';
@@ -85,7 +85,7 @@ function modal(html) {
 }
 const confirmBox = (title, msg, ok = 'متابعة', danger) => modal(`<h4>${esc(title)}</h4>${msg ? `<div class="hint" style="margin:0">${esc(msg)}</div>` : ''}<div class="row"><button class="btn ${danger ? 'bad' : ''}" data-v="yes">${esc(ok)}</button><button class="btn sec" data-v="no">إلغاء</button></div>`).then(r => r && r.v === 'yes');
 const content = () => $('#content');
-function frame(title, crumbs, top = '') { $('#ttl').textContent = title; $('#crumbs').innerHTML = crumbs || ''; $('#topact').innerHTML = top; $('#actions').innerHTML = ''; document.title = `${title} — استوديو المكتبات`; }
+function frame(title, crumbs, top = '') { $('#ttl').textContent = title; $('#crumbs').innerHTML = crumbs || ''; $('#topact').innerHTML = top; $('#actions').innerHTML = ''; document.title = `${title} — استوديو المصباح`; }
 const loading = msg => `<div class="loading"><div class="spin"></div>${esc(msg || 'جارٍ التحميل…')}</div>`;
 
 // ------------------------------------------------------------------ GitHub
@@ -323,7 +323,7 @@ sfx(s + .1, 'whoosh', .6);` },
 // ------------------------------------------------------------------ القائمة الجانبية
 function sidebar(active) {
   const cnt = g => IDX ? (IDX.items || []).filter(e => g.types.includes(e.type)).length : '';
-  $('#side').innerHTML = `<div class="brand"><img src="logo.png" alt=""><div><b>استوديو المكتبات</b><span>المصباح إعلانات</span></div></div>
+  $('#side').innerHTML = `<div class="brand"><img src="logo.png" alt=""><div><b>استوديو المصباح</b><span>المصباح إعلانات</span></div></div>
   <nav class="nav">
     <a href="#" class="${active === 'home' ? 'on' : ''}"><span class="ico">⌂</span>نظرة عامة</a>
     <div class="sec">المكتبات</div>
@@ -339,7 +339,7 @@ function sidebar(active) {
 
 // ------------------------------------------------------------------ نظرة عامة
 async function homePage() {
-  frame('نظرة عامة', 'استوديو المكتبات الإبداعية');
+  frame('نظرة عامة', 'استوديو المصباح');
   content().innerHTML = loading('جارٍ تحميل المكتبات…');
   await loadIndex(); sidebar('home');
   const items = IDX.items || [];
@@ -347,7 +347,7 @@ async function homePage() {
   const mx = Math.max(1, ...byInd.map(x => x[1]));
   const own = items.filter(e => (e.src || '').includes('/items/')).length;
   const recent = items.filter(e => e.updated).sort((a, b) => (b.updated || '').localeCompare(a.updated || '')).slice(0, 8);
-  frame('نظرة عامة', 'استوديو المكتبات الإبداعية', '<a class="btn" href="#new">+ إضافة عنصر</a>');
+  frame('نظرة عامة', 'استوديو المصباح', '<a class="btn" href="#new">+ إضافة عنصر</a>');
   content().innerHTML = `
   <div class="stats">${GROUPS.map(g => `<div class="stat" data-go="#lib/${g.key}"><div class="n">${num(items.filter(e => g.types.includes(e.type)).length)}</div><div class="t">${g.name}</div><div class="d">${g.desc}</div></div>`).join('')}</div>
   <div class="two">
@@ -754,7 +754,7 @@ async function importData(txt) {
 
 // ------------------------------------------------------------------ الاتصال
 function loginPage(err) {
-  frame('الاتصال بالمستودع', 'استوديو المكتبات الإبداعية'); sidebar('settings');
+  frame('الاتصال بالمستودع', 'استوديو المصباح'); sidebar('settings');
   content().innerHTML = `<div class="card login"><h3>الاتصال بمستودع المحرك على GitHub</h3><div class="hint">أدخل بيانات المستودع ومفتاح الوصول نفسه المستخدم في التطبيق. يُحفظ المفتاح على هذا المتصفح فقط.</div>
     ${err ? `<div class="hint" style="color:var(--bad);margin:0 0 12px">${esc(err)}</div>` : ''}
     <div class="stack"><label class="f">اسم الحساب<input type="text" id="o" dir="ltr" value="${esc(cfg.owner || '')}" placeholder="mesbah055666-lang"></label>
