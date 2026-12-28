@@ -527,11 +527,11 @@ async function productsPage(id) {
     paint(`<div class="row detailTop"><a href="#products">‹ كل المنتجات</a></div>
       <div class="card">${shown ? '<div class="stage"><img alt="" src="'+esc(shown)+'"></div>' : '<div class="skeleton"></div>'}
       <b>${esc(card?.name)}</b><span class="mut">جارٍ تحميل التفاصيل…</span></div>`, 'products');
-    const [full,art,custom,list] = await Promise.all([detailFor(id).catch(()=>null),getJSON('art/'+id+'.json',{}),
-      getJSON('features/'+id+'.json',{}),getJSON('selection.json',{ids:[]})]);
+    const [full,art,custom,list,policy] = await Promise.all([detailFor(id).catch(()=>null),getJSON('art/'+id+'.json',{}),
+      getJSON('features/'+id+'.json',{}),getJSON('selection.json',{ids:[]}),settings(true)]);
     const product = full || card || (await getJSON('catalog.json',empty)).products[id];
     if (requested !== location.hash) return;
-    if (product) return productDetails(product, list, art, custom);
+    if (product) return productDetails(product, list, art, custom, !!policy.frame_originals);
   }
   if (!CACHE.has('catalog.json')) paint(hero('متجر الإعلانات', 'جارٍ تحميل المنتجات…')+'<div class="tiles">'+ '<div class="skeleton"></div>'.repeat(6)+'</div>', 'products');
   const [s, c, list, usage] = await Promise.all([getJSON('settings.json',{}), getJSON('catalog.json',empty),
@@ -818,6 +818,9 @@ async function settingsPage() {
    <div class="card">
     <div class="mut small">يركّب المحرك كل إعلان من مكتبة تضم القوالب والمشاهد والحركات والخلفيات والانتقالات والأصوات، ويمكنك الإضافة إليها والتعديل عليها من لوحة المكتبات دون أي برمجة.</div>
     <a class="btn" href="studio.html">افتح لوحة المكتبات</a><div class="mut small">تعمل اللوحة أيضاً من متصفح الحاسوب على الرابط: <b dir="ltr">${esc(location.origin + location.pathname.replace(/[^/]*$/, ''))}studio.html</b></div>
+    ${sw('frame_originals', 'عرض الصور كاملة بإطار دون قص', !!s.frame_originals)}
+    <div class="row"><div style="flex:none;padding:3px;border-radius:16px;background:linear-gradient(135deg,#3442e0,#6adefa,#1f2d87)"><div style="padding:7px;border-radius:13px;background:#f8faff"><img src="logo.png" alt="معاينة الإطار" style="display:block;width:66px;height:66px;object-fit:contain"></div></div>
+    <div class="mut small">يحافظ على الخلفية وكل أطراف الصورة داخل إطار أزرق متدرّج. يتجاوز القص الذكي عند إنشاء الإعلانات. إذا تعذّر جلب الأصل تُستخدم النسخة المحفوظة.</div></div>
     <b>طريقة التركيب</b>${seg('compose_mode', s.compose_mode || 'editions', [['editions', 'استوديو المصباح'], ['mix', 'مزج'], ['free', 'حر'], ['whole', 'قالب كامل'], ['random', 'منوّع'], ['legacy', 'الأصلية']])}
     <div class="mut small">مزج: يبدأ من قالب ويستبدل مشاهد وحركات من قوالب أخرى · حر: يُختار كل جزء على حدة · قالب كامل: كما صُمّم · الأصلية: القوالب الستة الأولى فقط</div>
     <div class="mut small">استوديو المصباح ينسّق ١٬٥٠٠٬٠٠٠ تصميم مرقّم بحركة هادئة وبدون اهتزاز الشاشة. لإعادة استخدام تصميم، أدخل رقمه عند إعادة إنشاء الإعلان. يتولى هذا الوضع اختيار الخطوط والألوان والحركات.</div>
@@ -846,9 +849,13 @@ async function settingsPage() {
     <label class="f">سرعة الإلقاء: <b id="spv">×${Number(s.speech_speed || 1.25).toFixed(2)}</b><input type="range" id="speech_speed" min="0.9" max="1.8" step="0.05" value="${esc(s.speech_speed || 1.25)}"></label>
     <div class="mut small">١٫٠ سرعة الكلام الطبيعية، و١٫٢٥ أسرع بوضوح (الافتراضي)، و١٫٥ فما فوق سريع جداً.</div>
     ${sw('pace_vary', 'تنويع السرعة بين الإعلانات (أسرع وأبطأ قليلاً حول السرعة المحددة)', !!s.pace_vary)}
-    <div data-show="elevenlabs"><label class="f">أصوات ElevenLabs (معرّف الصوت Voice ID، كل معرّف في سطر)<textarea id="eleven_voice_ids" dir="ltr" placeholder="voice id 1&#10;voice id 2&#10;voice id 3">${esc([...(s.eleven_voice_ids || []), ...(s.eleven_voice_id && !(s.eleven_voice_ids || []).includes(s.eleven_voice_id) ? [s.eleven_voice_id] : [])].join('\n'))}</textarea><span class="mut small">أضف معرّفات أصواتك هنا، ثم اختر الصوت الافتراضي من القائمة أدناه.</span></label>
+    <div data-show="elevenlabs">
+     ${sw('voice_rotate', 'تنويع أصوات ElevenLabs بين الإعلانات', !!s.voice_rotate)}
+     <div id="rotateBox" hidden><div class="mut small">اختر صوتين على الأقل. نستخدم كل الأصوات المختارة بالتناوب، بصوت واحد طوال الإعلان.</div>
+     <div id="rotateList"></div><b id="rotateCount" aria-live="polite"></b></div>
+     <label class="f">أصوات ElevenLabs (معرّف الصوت Voice ID، كل معرّف في سطر)<textarea id="eleven_voice_ids" dir="ltr" placeholder="voice id 1&#10;voice id 2&#10;voice id 3">${esc([...(s.eleven_voice_ids || []), ...(s.eleven_voice_id && !(s.eleven_voice_ids || []).includes(s.eleven_voice_id) ? [s.eleven_voice_id] : [])].join('\n'))}</textarea><span class="mut small">أضف معرّفات أصواتك هنا، ثم اختر الصوت الافتراضي من القائمة أدناه.</span></label>
      <div class="f"><b>الصوت الافتراضي</b><div id="voicelist" class="mut small">جارٍ تحميل أسماء الأصوات…</div></div>
-     ${sw('voice_rotate', 'تنويع الأصوات بين الإعلانات (بدلاً من الصوت الافتراضي دائماً)', !!s.voice_rotate)}
+
      <button class="btn sec" id="voicesbtn" type="button">تحديث أسماء الأصوات وعيّناتها</button>
      <label class="f">النموذج<select id="eleven_model">${[['eleven_multilingual_v2', 'Multilingual v2 (ثابت)'], ['eleven_v3', 'v3 (أكثر تعبير)'], ['eleven_flash_v2_5', 'Flash 2.5 (أرخص)']].map(([v, t]) => `<option value="${v}" ${s.eleven_model === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
     <div data-show="lahajati"><label class="f">معرّفات أصوات لهجاتي (id_voice، كل معرّف في سطر)<textarea id="lahajati_voice_ids" dir="ltr">${esc([...(s.lahajati_voice_ids || []), ...(s.lahajati_voice_id && !(s.lahajati_voice_ids || []).includes(s.lahajati_voice_id) ? [s.lahajati_voice_id] : [])].join('\n'))}</textarea></label>
@@ -976,9 +983,29 @@ async function settingsPage() {
   $('#th_font').onchange = e => applyTheme({ ...theme(), font: e.target.value });
   $('#th_dark').onchange = e => applyTheme({ ...theme(), dark: e.target.checked });
   $('#speech_speed').oninput = e => $('#spv').textContent = '×' + Number(e.target.value).toFixed(2);
+  let voiceData;
+  const rotation = new Set(s.eleven_rotation_ids || []);
+  const allVoices = () => [...new Set($('#eleven_voice_ids').value.split(/[\s,،]+/).filter(Boolean))];
+  if (!rotation.size) allVoices().forEach(id=>rotation.add(id));
+  function rotationCount() {
+    $('#rotateBox').hidden=!$('#voice_rotate').checked;
+    const n=allVoices().filter(id=>rotation.has(id)).length;
+    $('#rotateCount').textContent=n<2?'اختر صوتين أو أضف معرّفات جديدة أدناه':'عدد الأصوات المختارة · '+num(n);
+  }
+  $('#voice_rotate').onchange=rotationCount;
+  $('#rotateList').onchange=e=>{
+    const box=e.target;
+    if(box.checked) rotation.add(box.value); else rotation.delete(box.value);
+    rotationCount();
+  };
   const showVoices = d => {
-    const ids = $('#eleven_voice_ids').value.split(/[\s,]+/).filter(Boolean), by = {}; ((d && d.voices) || []).forEach(v => by[v.id] = v);
-    const cur = s.eleven_voice_id || ids[0];
+    if (!$('#voicelist')) return;
+    voiceData=d;
+    const ids = allVoices(), by = Object.create(null); ((d && d.voices) || []).forEach(v => by[v.id] = v);
+    const current = $('[name=dvoice]:checked')?.value || s.eleven_voice_id;
+    const cur = ids.includes(current) ? current : ids[0];
+    $('#rotateList').innerHTML=ids.map(id=>`<label class="vrow"><input type="checkbox" value="${esc(id)}" ${rotation.has(id)?'checked':''}><span class="grow">${esc(by[id]?.name || id)}</span></label>`).join('');
+    rotationCount();
     $('#voicelist').innerHTML = ids.length ? ids.map(id => { const v = by[id] || { id, name: id }; return `<label class="vrow"><input type="radio" name="dvoice" value="${esc(id)}" ${id === cur ? 'checked' : ''}><span class="grow"><b>${esc(v.name)}</b>${v.gender ? ` <span class="mut small">· ${esc({ female: 'نسائي', male: 'رجالي' }[v.gender] || v.gender)}${v.accent ? ' · ' + esc(v.accent) : ''}</span>` : ''}</span>${v.sample || v.preview ? `<span class="play">▶</span>` : ''}</label>`; }).join('') : 'أضف معرّف صوت واحداً على الأقل.';
     const src = v => v && v.sample ? `${API}${repoPath()}/contents/${v.sample}?ref=main` : v && v.preview;
     // one sample at a time: a new tap stops the one playing, tapping the playing voice stops it, and a slow download that is no longer wanted never starts
@@ -1002,6 +1029,8 @@ async function settingsPage() {
       } catch (err) { if (turn === window._vturn) { pl.textContent = '▶'; toast('تعذّر تشغيل العيّنة', 1); } }
     });
   };
+  showVoices(null);
+  $('#eleven_voice_ids').oninput=()=>showVoices(voiceData);
   getJSON('voices.json').then(d => { showVoices(d); if (!d || !(d.voices || []).some(v => v.sample)) dispatch('voices').catch(() => { }); }).catch(() => showVoices(null));
   $('#voicesbtn').onclick = async () => { try { await dispatch('voices'); toast('جارٍ جلب أسماء الأصوات وعيّناتها، تظهر خلال دقيقة تقريباً'); setTimeout(() => getJSONfresh('voices.json').then(showVoices), 60000); } catch (e) { toast(e.message, 1); } };
   getJSON('catalog.json', { categories: [] }).then(c => { const cats = (c && c.categories) || [], on = new Set((s.tamara_categories || []).map(String));
@@ -1082,6 +1111,9 @@ async function settingsPage() {
     if (!times.length) return toast('يرجى إضافة موعد نشر واحد على الأقل', 1);
     const useBP=$('[data-seg=snap_provider] .on').dataset.val==='bulkpublish';
     if(useBP && !channel.value) return toast('افحص اتصال BulkPublish واختر حساب سناب',1);
+    const selectedVoices=allVoices().filter(id=>rotation.has(id));
+    if ($('#voice_rotate').checked && $('[data-seg=voice_provider] .on')?.dataset.val==='elevenlabs' && selectedVoices.length<2)
+      return toast('اختر صوتين على الأقل للتنويع أو أوقف التنويع',1);
     const b = $('#save'); b.disabled = true;
     try {
       await updJSON('settings.json', x => {
@@ -1092,7 +1124,10 @@ async function settingsPage() {
         $$('[data-seg]').forEach(g => { const on = $('.on', g); if (on) x[g.dataset.seg] = on.dataset.val; });   // nothing picked = keep the saved value
         if ($('#autoOnLink')) x.auto_on_snap_link=$('#autoOnLink').checked;
         x.music_mode = $('#music_mode').value;
-        ['eleven_voice_ids', 'lahajati_voice_ids'].forEach(k => { x[k] = $('#' + k).value.split(/[\s,]+/).filter(Boolean); });
+        x.lahajati_voice_ids=$('#lahajati_voice_ids').value.split(/[\s,،]+/).filter(Boolean);
+        x.eleven_voice_ids=allVoices();
+        x.eleven_rotation_ids=selectedVoices;
+        x.frame_originals=$('#frame_originals').checked;
         const dv = ($('[name=dvoice]:checked') || {}).value; x.eleven_voice_id = dv && x.eleven_voice_ids.includes(dv) ? dv : (x.eleven_voice_ids.includes(s.eleven_voice_id) ? s.eleven_voice_id : x.eleven_voice_ids[0] || '');
         if ($$('[name=tamcat]').length) x.tamara_categories = $$('[name=tamcat]:checked').map(c => c.value);
         x.voice_percent=Number($('#defaultVoice').value);
@@ -1243,7 +1278,7 @@ window.addEventListener('hashchange', route);
 window.addEventListener('DOMContentLoaded', route);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
-async function productDetails(p, list, saved, custom) {
+async function productDetails(p, list, saved, custom, framed=false) {
   const path = 'art/'+p.id+'.json';
   const featurePath='features/'+p.id+'.json';
   if (location.hash !== '#products/'+p.id) return;
@@ -1252,7 +1287,7 @@ async function productDetails(p, list, saved, custom) {
   let automatic=saved.automatic ?? !existing.length;
   const selected=automatic ? [] : [...existing];
   const excluded=new Set(saved.excluded || []), originals=new Set(saved.originals || []);
-  const items=existing.map(f=>({src:f.src,saved:f,original:originals.has(f.src) && f.cut===false ? f.image : null}));
+  const items=existing.map(f=>({src:f.src,saved:f,original:f.cut===false ? f.image : null}));
   for(const src of [...sources,...excluded]) if(!items.some(i=>i.src===src)) items.push({src});
   let current=items.find(x=>!excluded.has(x.src)) || items[0], dirty=false, working=false, saving=false;
   const back = '<a href="#products">‹ كل المنتجات</a>';
@@ -1269,7 +1304,8 @@ async function productDetails(p, list, saved, custom) {
     </div>
     <div class="rail" id="thumbs"></div>
     <div class="photoRules">
-      <label><input id="keepImage" type="checkbox">استخدام بدون قص</label>
+      <label style="${framed?'display:none':''}"><input id="keepImage" type="checkbox">استخدام بدون قص</label>
+      ${framed?'<b>الإطار دون قص مفعّل من الإعدادات</b>':''}
       <label><input id="excludeImage" type="checkbox">استبعاد الصورة</label>
     </div>
     <label class="switch">توزيع الصور تلقائيًا<input id="autoImages" type="checkbox"></label>
@@ -1373,20 +1409,22 @@ async function productDetails(p, list, saved, custom) {
     if (list.ids.includes(p.id)) $('#single').textContent='✓ في قائمة الإعلانات';
     $('#compare').hidden=saving || omitted || keep || !current || current.transparent || !shown;
     $('#compare').textContent=mode==='original'?'عرض نتيجة القص':'مقارنة بالأصل';
-    $('#smart').hidden=saving || omitted || keep || !current || current.transparent || working || !shown;
+    $('#smart').hidden=framed || saving || omitted || keep || !current || current.transparent || working || !shown;
     $('#framePhoto').hidden=$('#smart').hidden || mode==='framed' || (mode==='saved' && current?.saved?.cut==='frame');
     $('#smart').textContent=mode==='smart'?'تجربة قص سريع':'قص ذكي ✦';
     $('#previewLabel').textContent=!current?'لا توجد صورة':working?'تجهيز المعاينة…':!shown?'الأصل فقط':current.transparent?'شفافة من سلة' :
       mode==='framed' || (mode==='saved' && current.saved.cut==='frame')?'الصورة بإطار أزرق':mode==='original'?'الصورة الأصلية':mode==='saved'?'الصورة المعتمدة':mode==='smart'?'نتيجة القص الذكي':'نتيجة القص السريع';
     if(current?.transparent && !/^https:/.test(current.src)) $('#previewLabel').textContent='صورة شفافة';
-    if(omitted || keep) $('#previewLabel').textContent=omitted?'مستبعدة من الإعلان':'الأصل بدون قص';
+    if(framed && shown && !omitted) $('#previewLabel').textContent=mode==='original'?'الصورة الأصلية':'إطار دون قص';
+    else if(omitted || keep) $('#previewLabel').textContent=omitted?'مستبعدة من الإعلان':'الأصل بدون قص';
   }
 
   async function selectPhoto(x, requested) {
     const seq=++sequence;
     current=x;
     const omit=excluded.has(x?.src),keep=originals.has(x?.src);
-    mode=omit || keep?'original':requested || (x?.saved?'saved':'smart');
+    mode=framed && !omit ? (requested==='original'?'original':x?.saved?.cut==='frame' && x.saved.image===x.src?'saved':'framed') :
+      omit || keep?'original':requested || (x?.saved?'saved':'smart');
     shown=null;
     working=!!x;
     preview.hidden=true;
@@ -1408,16 +1446,16 @@ async function productDetails(p, list, saved, custom) {
         mode=result;
       }
       if(seq!==sequence || !preview.isConnected) return;
-      const image=mode==='saved'?x.saved.image:x.transparent?x.original:x[mode];
-      const cut=mode==='saved'?x.saved.cut:x.transparent || mode==='original'?false:mode==='framed'?'frame':image===x.smart?'ai':true;
+      const image=mode==='saved'?x.saved.image:mode==='framed'?x.framed:x.transparent?x.original:x[mode];
+      const cut=mode==='saved'?x.saved.cut:mode==='framed'?'frame':x.transparent || mode==='original'?false:image===x.smart?'ai':true;
       preview.src=image;
       await preview.decode();
       if(seq!==sequence || !preview.isConnected) return;
       shown={src:x.src,image,cut};
-      if(automatic && mode==='framed' && !x.saved) x.saved={...shown};
+      if(!framed && automatic && mode==='framed' && !x.saved) x.saved={...shown};
       imageState.hidden=true;
       preview.hidden=false;
-      hint.textContent=omit?'لن تظهر هذه الصورة في الإعلان.':keep?'ستُستخدم الصورة كاملة بخلفيتها.':x.transparent?'الخلفية شفافة من البداية، ما تحتاج قص.':mode==='framed'?'حافظنا على الصورة كاملة داخل إطار. يمكنك مقارنتها بالأصل أو تجربة القص الذكي.':mode==='original'?'هذه الصورة قبل القص.':mode==='saved'?'هذه النسخة المحفوظة للإعلان.':'اختر دور الصورة ثم احفظها لاستخدامها في الإعلان.';
+      hint.textContent=omit?'لن تظهر هذه الصورة في الإعلان.':framed?'تُعرض الصورة كاملة بخلفيتها. لتفعيل القص أوقف الإطار من الإعدادات.':keep?'ستُستخدم الصورة كاملة بخلفيتها.':x.transparent?'الخلفية شفافة من البداية، ما تحتاج قص.':mode==='framed'?'حافظنا على الصورة كاملة داخل إطار. يمكنك مقارنتها بالأصل أو تجربة القص الذكي.':mode==='original'?'هذه الصورة قبل القص.':mode==='saved'?'هذه النسخة المحفوظة للإعلان.':'اختر دور الصورة ثم احفظها لاستخدامها في الإعلان.';
     } catch(err) {
       if(seq!==sequence || !preview.isConnected) return;
       imageState.hidden=true;
@@ -1518,9 +1556,10 @@ async function productDetails(p, list, saved, custom) {
       for(const [index,x] of chosen.entries()){
         if(excluded.has(x.src)) throw Error('أزل الصورة المستبعدة من الاختيار');
         $('#saveArt').textContent='تجهيز الصورة '+num(index+1)+' من '+num(chosen.length);
-        const keep=originals.has(x.src);
-        let frame=automatic?x.saved:selected[index];
-        if(!frame || keep){
+        const keep=framed || originals.has(x.src);
+        // Retain existing edits so turning the global frame off restores them.
+        let frame=framed || automatic ? x.saved : selected[index];
+        if(!frame || (!framed && keep)){
           const type=await preparePhoto(x,keep?'original':'smart',()=>preview.isConnected,()=>{});
           const image=keep||x.transparent?x.original:x[type];
           if(!image) throw Error('تعذّر تجهيز الصورة '+num(index+1)+'، استبعدها أو أعد المحاولة');

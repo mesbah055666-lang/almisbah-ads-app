@@ -397,9 +397,9 @@ function framePhoto(canvas) {
   out.height=canvas.height+2*pad;
   const ctx=out.getContext('2d');
   const rim=ctx.createLinearGradient(0,0,out.width,out.height);
-  rim.addColorStop(0,'#3120ff');
-  rim.addColorStop(.55,'#51dafa');
-  rim.addColorStop(1,'#172071');
+  rim.addColorStop(0,'#3442e0');
+  rim.addColorStop(.5,'#6adefa');
+  rim.addColorStop(1,'#1f2d87');
   function layer(inset,fill) {
     ctx.beginPath();
     if(ctx.roundRect) ctx.roundRect(inset,inset,out.width-2*inset,out.height-2*inset,pad-inset);
@@ -408,7 +408,7 @@ function framePhoto(canvas) {
     ctx.fill();
   }
   layer(0,rim);
-  layer(Math.round(pad*.24),'#f8faff');
+  layer(Math.max(2,Math.round(pad*.18)),'#f8faff');
   ctx.drawImage(canvas,pad,pad);
   return out.toDataURL('image/webp',.95);
 }
@@ -416,14 +416,14 @@ function framePhoto(canvas) {
 async function preparePhoto(item, mode, active, progress) {
   if (mode==='smart' && !item.smart && !item.transparent)
     item.smart=await maskCache(item.src);
-  if (item[mode] || item.transparent && item.original || !active()) return mode;
+  if (item[mode] || mode!=='framed' && item.transparent && item.original || !active()) return mode;
   const canvas=await sourceCanvas(item.original || item.src);
   if(!active()) return mode;
   if (!item.original) {
     item.transparent=transparentBackground(canvas);
     item.original=canvas.toDataURL('image/webp',.97);
   }
-  if(mode==='original' || item.transparent) return mode;
+  if(mode==='original' || (mode!=='framed' && item.transparent)) return mode;
   if(mode==='framed') {
     item.framed=framePhoto(canvas);
     return mode;

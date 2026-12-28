@@ -61,5 +61,37 @@ with sync_playwright() as api:
     page.wait_for_function("document.querySelector('#previewLabel').textContent.includes('إطار')")
     page.click('#saveArt')
     page.wait_for_function("window.saved?.frames[0].cut==='frame'")
+    page.evaluate("""async () => {
+        window.saved=null;
+        removeBackdrop=()=>{throw Error('Unexpected segmentation')};
+        await productDetails({id:'1',name:'جوال',images:[]},{ids:[]},{},{},true);
+    }""")
+    page.set_input_files('#upload', dict(name='test.png', mimeType='image/png', buffer=base64.b64decode(image)))
+    page.wait_for_function("document.querySelector('#previewLabel').textContent.includes('إطار دون قص')")
+    assert page.eval_on_selector('#preview','el=>el.naturalWidth')==330
+    assert not page.is_visible('#smart')
+    page.click('#saveArt')
+    page.wait_for_function("window.saved?.frames[0].cut===false")
+    page.evaluate("""async () => {
+        let opts={eleven_voice_ids:['a','b','c'],voice_provider:'elevenlabs',snap_provider:'direct'};
+        settings=async()=>opts;
+        getJSON=async(path,def)=>path==='voices.json'?{voices:[{id:'a',name:'ألف',sample:'a'}]}:def;
+        updJSON=async(path,fn)=>{fn(opts);window.opts=opts};
+        startMonitor=async()=>{};
+        dispatch=async()=>{};
+        drawTracks=async()=>{};
+        toast=msg=>window.msg=msg;
+        await settingsPage();
+    }""")
+    page.check('#frame_originals')
+    page.check('#voice_rotate')
+    page.uncheck('#rotateList input[value=b]')
+    page.click('#save')
+    assert page.evaluate('window.opts?.frame_originals && opts.eleven_rotation_ids.join()==="a,c"'), page.evaluate('window.msg')
+    page.evaluate('settingsPage()')
+    assert page.is_checked('#frame_originals') and not page.is_checked('#rotateList input[value=b]')
+    page.uncheck('#rotateList input[value=c]')
+    page.click('#save')
+    assert 'صوتين' in page.evaluate('window.msg')
     browser.close()
     print('Photo checks passed')

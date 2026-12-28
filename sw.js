@@ -1,6 +1,6 @@
 // App shell offline + notifications from the engine (Web Push). Data always comes fresh from GitHub.
-const C = 'misbah-v33';
-const SHELL = ['./', 'index.html', 'style.css?v=31', 'app.js?v=33', 'shop.js?v=33', 'ads.js?v=25', 'studio.html', 'studio.js?v=33', 'manifest.json', 'icon-192.png', 'icon-512.png', 'logo.png'];
+const C = 'misbah-v34';
+const SHELL = ['./', 'index.html', 'style.css?v=31', 'app.js?v=34', 'shop.js?v=34', 'ads.js?v=25', 'studio.html', 'studio.js?v=34', 'manifest.json', 'icon-192.png', 'icon-512.png', 'logo.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== C && x !== 'misbah-shop-2' && x !== 'misbah-mask-2').map(x => caches.delete(x))))); self.clients.claim(); });
 self.addEventListener('fetch', e => {
