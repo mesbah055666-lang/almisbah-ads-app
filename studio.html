@@ -108,6 +108,32 @@ textarea.code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px
 .login{max-width:480px;margin:6vh auto;width:100%}
 @media(max-width:1100px){.stats{grid-template-columns:repeat(2,1fr)}.edit{grid-template-columns:1fr}.side-sticky{position:static;max-width:380px;margin:0 auto;width:100%}}
 @media(max-width:800px){.layout{grid-template-columns:1fr}aside{position:fixed;right:-290px;width:280px;z-index:30;transition:.2s;box-shadow:0 0 40px rgba(0,0,0,.15)}aside.open{right:0}.menu{display:block}.content{padding:16px}.topbar{padding:12px 16px}.fg,.two{grid-template-columns:1fr}.actions{padding:10px 16px;flex-wrap:wrap}.hide-sm{display:none}.stats{grid-template-columns:1fr 1fr}}
+.paletteGallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,205px),1fr));gap:24px 18px;padding:20px}
+.paletteTile{min-width:0}
+.paletteBars{height:212px;border-radius:15px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 0 0 1px #20244412}
+.paletteBars button{flex:1;display:flex;align-items:center;justify-content:flex-end;min-height:38px;cursor:copy;border:0;padding:0 13px;font:600 12px monospace;letter-spacing:.04em}
+.paletteBars button:first-child{flex:1.72}
+.paletteBars button:nth-child(2){flex:1.35}
+.paletteBars button:focus-visible{outline:3px solid currentColor;outline-offset:-5px}
+.paletteBars bdi{direction:ltr;transition:transform .15s;user-select:text}
+.paletteBars button:hover bdi{transform:translateX(4px)}
+.paletteTile a{display:flex;align-items:baseline;justify-content:space-between;gap:6px;padding:10px 2px 0}
+.paletteTile strong{color:var(--tx);overflow-wrap:anywhere}
+.paletteTile a:hover strong{color:var(--acc)}
+.paletteTile a span{white-space:nowrap;font-size:12px}
+@media(max-width:540px){.paletteGallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 10px;padding:12px}.paletteBars{height:180px}.paletteTile a{flex-direction:column;gap:2px}}
+@media(max-width:600px){
+ .layout,.fg{grid-template-columns:minmax(0,1fr)}
+ .topbar{gap:8px;flex-wrap:wrap;padding:10px 14px}
+ .topbar h1{font-size:17px}.topbar .crumbs,.topbar .sp{display:none}
+ #topact:not(:empty){width:100%;flex-wrap:wrap}
+ #topact .btn{flex:1;padding:7px 8px;font-size:13px}
+ .content{padding:12px;gap:12px}
+ .card,.f,.filters select{min-width:0;max-width:100%}
+ .filters input[type=search]{min-width:0;flex-basis:100%}
+ .pager{flex-wrap:wrap}
+ .paletteGallery{scroll-margin-top:110px}
+}
 </style>
 </head>
 <body>
@@ -119,6 +145,6 @@ textarea.code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px
   <div id="actions"></div>
  </div>
 </div>
-<script src="studio.js"></script>
+<script src="studio.js?v=31"></script>
 </body>
 </html>

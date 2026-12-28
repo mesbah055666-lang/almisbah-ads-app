@@ -15,6 +15,7 @@ const INDUSTRIES = [['sale', 'التخفيضات والعروض'], ['food', 'ا�
 const IND_AR = { sale: 'تخفيضات', food: 'أغذية', electronics: 'إلكترونيات', restaurant: 'مطاعم', realestate: 'عقارات', brand: 'علامة تجارية', cinematic: 'سينمائي', modern: 'عصري' };
 const indName = k => (INDUSTRIES.find(x => x[0] === k) || [k, k])[1];
 const GROUPS = [
+  { key: 'ideas', name: 'أفكار الإعلان', types: ['idea'], ico: '✦', desc: 'مواقف وأسئلة حقيقية لاختيار افتتاحية تناسب المنتج' },
   { key: 'ads', name: 'قوالب الإعلانات الكاملة', types: ['ad'], ico: '▤', desc: 'وصفات إعلان متكاملة' },
   { key: 'scenes', name: 'قوالب المشاهد', types: ['scene'], ico: '▣', desc: 'مشاهد مستقلة لكل جزء من الإعلان' },
   { key: 'text', name: 'حركات النصوص', types: ['text_fx'], ico: 'ع', desc: 'طريقة ظهور الكلمات واختفائها' },
@@ -23,12 +24,12 @@ const GROUPS = [
   { key: 'frames', name: 'الإطارات والخلفيات', types: ['background', 'frame'], ico: '▢', desc: 'الخلفيات والحدود' },
   { key: 'fx', name: 'المؤثرات البصرية والصوتية', types: ['overlay', 'sound'], ico: '✦', desc: 'المؤثرات والتصميم الصوتي' },
   { key: 'assets', name: 'الخطوط والأيقونات والعناصر', types: ['font', 'icon', 'graphic'], ico: '◆', desc: 'الطباعة والعناصر الجرافيكية' },
-  { key: 'collections', name: 'مجموعات الألوان', types: ['collection'], ico: '◐', desc: 'أزواج ألوان متناسقة مع خطوطها وخلفياتها' },
+  { key: 'collections', name: 'مجموعات الألوان', types: ['collection'], ico: '◐', desc: 'لوحات متناسقة للنصوص والخلفيات والبطاقات' },
   { key: 'fontsets', name: 'مجموعات الخطوط', types: ['fontset'], ico: 'خ', desc: 'خط للعناوين وخط للنصوص يتناسقان معاً' },
   { key: 'logos', name: 'الشعارات', types: ['logo'], ico: '✪', desc: 'أنماط الشعار وموضعه في الفيديو' },
 ];
-const TYPE_AR = { fontset: 'مجموعة خطوط', collection: 'مجموعة ألوان', logo: 'شعار', ad: 'قالب إعلان', scene: 'مشهد', text_fx: 'حركة نص', product_fx: 'حركة منتج', transition: 'انتقال', background: 'خلفية', frame: 'إطار', overlay: 'مؤثر بصري', sound: 'مؤثر صوتي', font: 'خط', icon: 'أيقونة', graphic: 'عنصر جرافيكي' };
-const PREFIX = { fontset: 'fs-', collection: 'col-', logo: 'logo-', ad: 'ad-', scene: 'sc-', text_fx: 'tx-', product_fx: 'pr-', transition: 'tr-', background: 'bg-', frame: 'fr-', overlay: 'ov-', sound: 'snd-', font: 'font-', icon: 'ic-', graphic: 'gr-' };
+const TYPE_AR = { idea: 'فكرة', fontset: 'مجموعة خطوط', collection: 'مجموعة ألوان', logo: 'شعار', ad: 'قالب إعلان', scene: 'مشهد', text_fx: 'حركة نص', product_fx: 'حركة منتج', transition: 'انتقال', background: 'خلفية', frame: 'إطار', overlay: 'مؤثر بصري', sound: 'مؤثر صوتي', font: 'خط', icon: 'أيقونة', graphic: 'عنصر جرافيكي' };
+const PREFIX = { idea: 'idea-', fontset: 'fs-', collection: 'col-', logo: 'logo-', ad: 'ad-', scene: 'sc-', text_fx: 'tx-', product_fx: 'pr-', transition: 'tr-', background: 'bg-', frame: 'fr-', overlay: 'ov-', sound: 'snd-', font: 'font-', icon: 'ic-', graphic: 'gr-' };
 const TYPES = Object.keys(TYPE_AR);
 const PAGE = 25;
 const fam = id => 'LIB-' + id;
@@ -291,6 +292,7 @@ function playSound(it) {
 
 // ------------------------------------------------------------------ قوالب البداية للعناصر الجديدة
 const STARTERS = {
+  idea: { requires: 'عام', keywords: [], desc: '' },
   fontset: { fonts: { head: 'font-readex-pro', body: 'font-tajawal' }, tags: [] },
   collection: { colors: { acc: '#3120ff', acc2: '#4fe3ff', bg: '#0b0930', bg2: '#2a1f9e', ink: '#ffffff', head: '#4fe3ff', card: '#ffffff', card_ink: '#14123a', tx: ['#3120ff', '#4fe3ff'] }, bg_mode: 'palette', fonts: { head: 'font-tajawal', body: 'font-tajawal' }, backgrounds: [], overlays: [] },
   scene: { roles: ['hero'], params: {}, css: '.X .title{color:var(--ink);font-family:var(--fh)}', code:
@@ -363,11 +365,48 @@ async function homePage() {
 async function reindex() { try { await dispatch('lib_index'); toast('بدأت إعادة بناء الفهرس، وتستغرق قرابة دقيقة.'); } catch (e) { toast(e.message, 1); } }
 
 // ------------------------------------------------------------------ صفحة المكتبة
+// Keep imported colours out of inline styles until they are validated.
+function paletteStrips(entry) {
+  const c = entry.colors || {};
+  const colors = [c.bg, c.acc, c.acc2, c.ink, c.card, c.card_ink, c.bg2, c.head];
+  return [...new Set(colors.filter(v => /^#[a-f0-9]{6}$/i.test(v)).map(v => v.toUpperCase()))].slice(0, 4);
+}
+
+function paletteGallery(entries) {
+  return `<div class="paletteGallery">${entries.map(entry => {
+    const colors = paletteStrips(entry);
+    const swatches = colors.map(hex => {
+      const ink = cContrast(hex, '#ffffff') >= 4.5 ? '#ffffff' : '#10101b';
+      return `<button type="button" data-copy="${hex}" aria-label="نسخ ${hex}" style="background:${hex};color:${ink}"><bdi>${hex}</bdi></button>`;
+    }).join('');
+    return `<article class="paletteTile">
+      <div class="paletteBars">${swatches || '<span>ألوان تلقائية</span>'}</div>
+      <a href="#item/${encodeURIComponent(entry.id)}"><strong>${esc(nameOf(entry))}</strong><span>معاينة ←</span></a>
+    </article>`;
+  }).join('')}</div>`;
+}
+
+function bindGallery() {
+  $$('[data-copy]').forEach(button => button.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(button.dataset.copy);
+      toast('تم نسخ ' + button.dataset.copy);
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(button);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      toast('انسخ الرمز المحدّد ' + button.dataset.copy);
+    }
+  });
+}
+
 const LS = {};
 function table(list) {
   return `<table><thead><tr><th style="width:44px"></th><th>الاسم</th><th class="hide-sm">المعرّف</th><th>النوع</th><th class="hide-sm">المجالات / الأجزاء</th><th class="hide-sm">الأسلوب</th><th>المصدر</th><th class="hide-sm">آخر تحديث</th></tr></thead><tbody>
   ${list.map(e => `<tr class="row" data-id="${esc(e.id)}"><td>${e.type === 'collection' && e.colors ? `<span class="ti" style="background:linear-gradient(135deg,${[e.colors.bg, e.colors.acc, e.colors.acc2, e.colors.head || e.colors.ink].filter(Boolean).map((c, i, a) => `${esc(c)} ${i * 100 / a.length}% ${(i + 1) * 100 / a.length}%`).join(',')})"></span>` : e.type === 'logo' && e.file ? `<span class="ti" style="background:#fff;border:1px solid var(--line)"><img src="${RAW()}${esc(e.file)}" style="max-width:30px;max-height:30px"></span>` : `<span class="ti">${(GROUPS.find(g => g.types.includes(e.type)) || {}).ico || '◆'}</span>`}</td>
-    <td class="nm"><b>${esc(nameOf(e))}</b>${e.name_en && e.name_en !== e.name ? `<small>${esc(e.name_en)}</small>` : ''}</td>
+    <td class="nm"><b>${esc(nameOf(e))}</b>${e.type === 'idea' ? `<small>${esc(e.desc)}</small>` : e.name_en && e.name_en !== e.name ? `<small>${esc(e.name_en)}</small>` : ''}</td>
     <td class="hide-sm"><span class="code-id">${esc(e.id)}</span></td><td>${TYPE_AR[e.type]}</td>
     <td class="hide-sm">${e.roles ? e.roles.map(r => `<span class="tag">${ROLE_AR[r]}</span>`).join('') : (e.industry || []).map(i => `<span class="tag">${indName(i)}</span>`).join('') || '—'}</td>
     <td class="hide-sm">${(e.tags || []).slice(0, 3).map(t => `<span class="tag">${esc(t)}</span>`).join('') || '—'}</td>
@@ -389,7 +428,9 @@ async function libPage(key) {
   if (st.type) list = list.filter(e => e.type === st.type);
   if (st.ind) list = list.filter(e => (e.industry || []).includes(st.ind) || (e.tags || []).includes(IND_AR[st.ind]));
   if (st.tag) list = list.filter(e => (e.tags || []).includes(st.tag));
-  if (st.q) { const q = st.q.toLowerCase(); list = list.filter(e => [e.id, e.name, e.name_en, e.desc, ...(e.tags || [])].join(' ').toLowerCase().includes(q)); }
+  if (key === 'collections') list = [...list].sort((a, b) =>
+    Number(b.id.startsWith('col-atlas-')) - Number(a.id.startsWith('col-atlas-')));
+  if (st.q) { const q = st.q.toLowerCase(); list = list.filter(e => [e.id, e.name, e.name_en, e.desc, ...(e.tags || []), ...paletteStrips(e)].join(' ').toLowerCase().includes(q)); }
   const pages = Math.max(1, Math.ceil(list.length / PAGE)); st.page = Math.min(st.page, pages);
   const shown = list.slice((st.page - 1) * PAGE, st.page * PAGE);
   frame(g.name, `<a href="#">الاستوديو</a> / المكتبات / ${g.name}`, `<button class="btn sec" id="expf">تصدير النتائج</button><button class="btn" id="new">+ إضافة ${g.types.length === 1 ? TYPE_AR[g.types[0]] : 'عنصر'}</button>`);
@@ -397,7 +438,7 @@ async function libPage(key) {
   if (key === 'collections' || key === 'logos' || key === 'fontsets') {
     const SET = await getSettings().catch(() => ({}));
     if (key === 'collections') extra = `<div class="card"><h3>طريقة تلوين الإعلانات</h3><div class="hint">يختار المحرك في كل فيديو مجموعة ألوان من المجموعات المفعّلة (ألوان النصوص والعناوين والخلفية والبطاقات والانتقالات)، فيبقى التصميم متناسقاً ويتنوع من فيديو لآخر. جميع المجموعات مفعّلة افتراضياً، ويمكنك تعطيل أي مجموعة أو حذفها أو إضافة مجموعة جديدة.</div>
-      <div class="fg"><label class="f">مصدر الألوان<select id="pmode">${[['collection', 'زوج من مجموعات الألوان في كل فيديو'], ['mix', 'مزيج بين المجموعات وألوان القوالب'], ['template', 'ألوان القالب نفسه'], ['store', 'ألوان المتجر الثابتة']].map(([v, n]) => `<option value="${v}" ${(SET.palette_mode || 'collection') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <div class="fg"><label class="f">مصدر الألوان<select id="pmode">${[['collection', 'مجموعة واحدة متناسقة لكل فيديو'], ['mix', 'مزيج بين المجموعات وألوان القوالب'], ['template', 'ألوان القالب نفسه'], ['store', 'ألوان المتجر الثابتة']].map(([v, n]) => `<option value="${v}" ${(SET.palette_mode || 'collection') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <div class="f">المجموعات المعطّلة<div class="hint" style="margin:0">${(SET.collections_off || []).length ? num(SET.collections_off.length) + ' مجموعة' : 'لا يوجد'}</div></div></div>
       <div style="margin-top:12px"><button class="btn" id="savep">حفظ</button></div></div>`;
     else if (key === 'fontsets') extra = `<div class="card"><h3>خطوط الإعلانات</h3><div class="hint">يختار المحرك في كل فيديو مجموعة خطوط من المجموعات المفعّلة: خط للعناوين وخط للنصوص مختاران ليتناسقا معاً، ويتغيّر من فيديو لآخر. جميع المجموعات مفعّلة افتراضياً، ويمكنك تعطيل أي مجموعة أو حذفها أو إضافة مجموعة جديدة.</div>
@@ -413,15 +454,16 @@ async function libPage(key) {
   }
   content().innerHTML = extra + `
   <div class="card"><div class="filters">
-    <input type="search" id="q" placeholder="ابحث بالاسم أو المعرّف أو الأسلوب…" value="${esc(st.q)}">
+    <input type="search" id="q" placeholder="${key === 'collections' ? 'ابحث بالاسم أو اللون أو رمز HEX…' : 'ابحث بالاسم أو المعرّف أو الأسلوب…'}" value="${esc(st.q)}">
     ${g.types.length > 1 ? `<select id="ft"><option value="">جميع الأنواع</option>${g.types.map(t => `<option value="${t}" ${st.type === t ? 'selected' : ''}>${TYPE_AR[t]}</option>`).join('')}</select>` : ''}
-    ${key !== 'assets' ? `<select id="fi"><option value="">جميع المجالات</option>${INDUSTRIES.map(([k, n]) => `<option value="${k}" ${st.ind === k ? 'selected' : ''}>${n}</option>`).join('')}</select>` : ''}
+    ${!['assets','collections','fontsets','ideas'].includes(key) ? `<select id="fi"><option value="">جميع المجالات</option>${INDUSTRIES.map(([k, n]) => `<option value="${k}" ${st.ind === k ? 'selected' : ''}>${n}</option>`).join('')}</select>` : ''}
     <select id="fg"><option value="">جميع الأساليب</option>${tags.map(t => `<option ${st.tag === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
     ${st.q || st.ind || st.tag || st.type ? '<button class="btn sec sm" id="clr">مسح الفلاتر</button>' : ''}
   </div><div class="hint" style="margin:10px 0 0">${num(list.length)} عنصر من أصل ${num(all.length)}</div></div>
-  <div class="card tbl">${shown.length ? table(shown) : '<div class="empty">لا توجد عناصر مطابقة للفلاتر الحالية.</div>'}
+  <div class="card tbl">${shown.length ? (key === 'collections' ? paletteGallery(shown) : table(shown)) : '<div class="empty">لا توجد عناصر مطابقة للفلاتر الحالية.</div>'}
   ${pages > 1 ? `<div class="pager"><button data-p="${st.page - 1}" ${st.page === 1 ? 'disabled' : ''}>السابق</button>${Array.from({ length: pages }, (_, i) => i + 1).filter(p => p === 1 || p === pages || Math.abs(p - st.page) < 3).map(p => `<button data-p="${p}" class="${p === st.page ? 'on' : ''}">${num(p)}</button>`).join('')}<button data-p="${st.page + 1}" ${st.page === pages ? 'disabled' : ''}>التالي</button></div>` : ''}</div>`;
   bindRows();
+  if (key === 'collections') bindGallery();
   if ($('#savefs')) $('#savefs').onclick = async () => { try { await saveSettings({ fontsets_use: $('#fsuse').checked }, 'studio: font sets'); toast('حُفظت الإعدادات.'); } catch (e) { toast(e.message, 1); } };
   if ($('#savep')) $('#savep').onclick = async () => { try { await saveSettings({ palette_mode: $('#pmode').value }, 'studio: colour mode'); toast('حُفظت الإعدادات.'); } catch (e) { toast(e.message, 1); } };
   if ($('#savel')) $('#savel').onclick = async () => { const pos = $$('[name=lpos]:checked').map(c => c.value); if (!pos.length) return toast('يرجى اختيار موضع واحد على الأقل.', 1); try { await saveSettings({ logo_positions: pos, logo_size: $('#lsize').value, logo_style: $('#lstyle').value, show_logo: $('#lshow').checked }, 'studio: logo settings'); toast('حُفظت إعدادات الشعار.'); } catch (e) { toast(e.message, 1); } };
@@ -460,7 +502,10 @@ async function itemPage(id, newType) {
     <label class="f">الأساليب <span class="m">مفصولة بفواصل، مثل: فخم، سينمائي</span><input type="text" id="tags" value="${esc((it.tags || []).join('، '))}"></label></div>
     ${['ad', 'scene'].includes(T) || it.industry ? `<div class="f">المجالات المناسبة<div class="chk">${INDUSTRIES.map(([k, n]) => `<label><input type="checkbox" name="ind" value="${k}" ${(it.industry || []).includes(k) ? 'checked' : ''}>${n}</label>`).join('')}</div></div>` : ''}
     ${T === 'scene' ? `<div class="f">أجزاء الإعلان التي يصلح لها المشهد<div class="chk">${ROLES.map(r => `<label><input type="checkbox" name="role" value="${r}" ${(it.roles || []).includes(r) ? 'checked' : ''}>${ROLE_AR[r]}</label>`).join('')}</div></div>` : ''}
-    <label class="f">الوصف<input type="text" id="desc" value="${esc(it.desc || '')}"></label>
+    <label class="f">${T === 'idea' ? 'الجملة الافتتاحية' : 'الوصف'}<input type="text" id="desc"  value="${esc(it.desc || '')}"></label>
+    ${T === 'idea' ? `<label class="f">شروط الفكرة<select id="requires">${['عام','سعر','مواصفة','خصم'].map(v=>`<option ${it.requires===v?'selected':''}>${v}</option>`).join('')}</select></label>
+    <label class="f">كلمات المنتج المناسبة، افصل بينها بفواصل<input type="text" id="ideaKeys" value="${esc((it.keywords||[]).join('، '))}"></label>
+    <div class="hint">اترك الكلمات فارغة للفكرة العامة. يتطلب استخدام فكرة الخصم وجود سعر سابق أعلى من الحالي.</div>` : ''}
     ${['scene', 'text_fx', 'product_fx'].includes(T) ? `<label class="switch">يتطلب خلفية داكنة (عناصر متوهجة)<input type="checkbox" id="dark" ${it.dark_only ? 'checked' : ''}></label>` : ''}
   </div></div>
   ${T === 'ad' && !it.legacy ? `<div class="card"><h3>تركيبة القالب</h3><div class="hint">اختر لكل جزء من الإعلان المشهد وحركة النص وحركة المنتج، ثم الخلفية والإطار والخطوط والألوان والانتقالات والأصوات. لا حاجة لكتابة أي كود.</div>
@@ -525,6 +570,11 @@ async function itemPage(id, newType) {
     if ($$('[name=ind]').length) x.industry = $$('[name=ind]:checked').map(c => c.value);
     if (T === 'scene') x.roles = $$('[name=role]:checked').map(c => c.value);
     x.desc = $('#desc').value.trim();
+    if (T === 'idea') {
+      if (!x.desc) throw Error('اكتب الجملة الافتتاحية.');
+      x.requires = $('#requires').value;
+      x.keywords = split($('#ideaKeys').value);
+    }
     if ($('#dark')) { if ($('#dark').checked) x.dark_only = true; else delete x.dark_only; }
     if ($('#code')) x.code = $('#code').value;
     if ($('#css')) x.css = $('#css').value;

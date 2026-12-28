@@ -208,3 +208,6 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 #clockError{font-weight:700;font-size:14px}
 #scheduleSave{scroll-margin-bottom:110px}
 .photo .retryPhoto{animation:none;color:var(--acc);cursor:pointer;min-height:44px;display:flex;align-items:center}
+
+.seg[data-seg="compose_mode"]{flex-wrap:wrap}
+.seg[data-seg="compose_mode"] button{flex:1 0 28%}
