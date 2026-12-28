@@ -289,6 +289,11 @@ async function homePage() {
   const connected=s.snap_provider==='bulkpublish' ? st.connected?.bulkpublish && st.bp_channels?.[s.bp_channel] : st.connected?.snap;
   const modeTxt = !connected ? 'سناب غير مربوط' : !s.require_video_approval && s.mode === 'auto' ? 'النشر تلقائي' : 'النشر بعد موافقتك';
   let html = hero('المصباح إعلانات', `${s.paused ? '⏸ متوقف مؤقتاً' : modeTxt} · ${esc({ spotlight: 'سبوتلايت', story: 'القصة', both: 'سبوتلايت + القصة' }[s.snap_post] || '')}`) + '<div id="jobs"></div>';
+  html += `<section class="card">
+    <div class="row"><b class="grow">استوديو حرير</b><a href="studio.html">كل المكتبات ←</a></div>
+    <div class="mut small">${s.compose_mode === 'editions' ? 'حرير مفعّل للإعلانات الجديدة' : 'اختر حرير من الإعدادات لتفعيل التصاميم المرقّمة'}</div>
+    <div class="btns"><a class="btn sec" href="studio.html#lib/ideas">الأفكار</a><a class="btn sec" href="studio.html#lib/ads">القوالب</a><a class="btn sec" href="studio.html#lib/collections">الألوان</a></div>
+  </section>`;
   if(s.require_video_approval) html+='<section id="reviewInbox" class="card" aria-live="polite">جارٍ تحميل فيديوهات المراجعة…</section>';
   html+='<section class="card"><div class="row"><b class="grow">متابعة GitHub</b><button id="checkNow" class="btn sec" style="width:auto">فحص الآن</button></div><div id="monitorStatus" class="mut small" aria-live="polite">جارٍ قراءة الحالة…</div></section>';
   for(const m of failures) html+=`<a class="card" href="#ad/${esc(m.id)}"><b>تعثّر إعلان اليوم · ${esc(m.product?.name||'')}</b><div class="mut">${esc(m.error||'افتح الإعلان للتفاصيل')}</div></a>`;
