@@ -93,5 +93,31 @@ with sync_playwright() as api:
     page.uncheck('#rotateList input[value=c]')
     page.click('#save')
     assert 'صوتين' in page.evaluate('window.msg')
+    page.evaluate("""async () => {
+        LIBADS=[];
+        PALETTES=[{id:'col-a',name:'البحر',colors:{bg:'#123456'}},{id:'col-b',name:'الشمس',colors:{bg:'#123456'}}];
+        dispatch=async(...args)=>window.request=args;
+        await productDetails({id:'1',name:'جوال',images:[]},{ids:[]},{},{});
+    }""")
+    page.click('#instant')
+    page.fill('#paletteSearch','الشمس')
+    assert page.locator('[data-palette]').count()==1
+    page.click('[data-palette=col-b]')
+    assert page.evaluate('window.request')==['make_product','1','collection=col-b']
+    page.click('#instant')
+    page.click('[data-v=auto]')
+    assert page.evaluate('window.request')==['make_product','1','collection=auto']
+    page.evaluate("""async () => {
+        getJSON=async(path,def)=>path==='catalog.json'?{categories:[],products:{
+            a:{id:'1',name:'أول',description:'جاهز'},
+            b:{id:'2',name:'ثان',description:'الطول: متر\\nاللون: أسود\\nالخامة: قماش'},
+            c:{id:'3',name:'ثالث',sallaCount:7}}}:def;
+        await productsPage();
+    }""")
+    page.select_option('#minSpecs','3')
+    assert page.locator('.tile').count()==2
+    page.select_option('#minSpecs','5')
+    page.click('#all')
+    assert page.evaluate('[...browse.picked]')==['3']
     browser.close()
     print('Photo checks passed')

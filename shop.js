@@ -8,7 +8,7 @@ async function mobileData(name) {
   if (!window.DecompressionStream) return null;
   const entry = shopFiles.get(url);
   if (entry && Date.now() - entry.at < 120000) return entry.value;
-  const disk = await caches.open('misbah-shop-2').catch(()=>null);
+  const disk = await caches.open('misbah-shop-3').catch(()=>null);
   const old = await disk?.match(url);
   async function update() {
     const controller=new AbortController();
@@ -45,10 +45,10 @@ async function mobileData(name) {
 
 async function mobileCatalog() {
   const data = await mobileData('list');
-  if (!data) return null;
+  if (!data || (data.rows.length && data.rows[0].length<13)) return null;
   const products = Object.create(null);
-  for (const [id,name,sku,brand,categories,price,status,quantity,unlimited,last_ad,last_made,photo] of data.rows) {
-    products[id]={id,name,sku,brand,categories,price,status,quantity,unlimited,last_ad,last_made,images:photo?[photo]:[]};
+  for (const [id,name,sku,brand,categories,price,status,quantity,unlimited,last_ad,last_made,photo,sallaCount] of data.rows) {
+    products[id]={id,name,sku,brand,categories,price,status,quantity,unlimited,last_ad,last_made,sallaCount,images:photo?[photo]:[]};
   }
   return {categories:data.categories,synced:data.synced,products,mobile:true};
 }
@@ -457,4 +457,29 @@ function parseFeatures(text) {
       const pair=line.match(/^(.{1,18}?)(?:\s*[:：=]\s*|\s+[-–—]\s+)(.+)$/u);
       return pair ? {label:pair[1].trim(),value:pair[2].trim()} : {label:'',value:line};
     });
+}
+
+// Full catalog fallback for devices without gzip support. See engine/spec_count.py.
+const sallaEmpty = new Set(["na", "none", "null", "ready", "بدون", "جاهز", "جاهزة", "غيرمتوفر", "لا", "لايوجد", "متاح", "متوفر", "نعم"]);
+function sallaDetails(p) {
+  if (Number.isInteger(p.sallaCount)) return p.sallaCount;
+  const key=x=>String(x||'').toLowerCase().replace(/[^a-z0-9ء-غف-ي٠-٩]/g,'');
+  const desc=p.description||'', seen=new Set();
+  if(sallaEmpty.has(key(desc))) return 0;
+  function add(label='',value='') {
+    const v=key(value);
+    if(!v || sallaEmpty.has(v) || /توصيل|شحن مجاني|اطلب|تسوّق|تسوق الآن|خصم|ريال|للطلب|https?:\/\/|واتساب|السعر|اشتر الآن/.test(label+' '+value)) return;
+    if(label && !['الحالة','حالةالمنتج','التوفر','السعر','المخزون'].includes(key(label))) seen.add(key(label)+v);
+    else if(!label && v.length>=5 && /شاشة|ذاكرة|تخزين|سعة|بطاري|معالج|كاميرا|دقة|وزن|مقاس|حجم|أبعاد|لون|خامة|قماش|مادة|منشأ|صنع|موديل|إصدار|نظام|شبكة|منفذ|شحن|قوة|واط|سرعة|مكونات|محتويات|عدد|طول|ارتفاع|النوع|الماركة|بلد|يدعم|تدعم|بلوتوث|ميكروفون|لاسلكي|مقاوم|مصنوع|اتصال|مزوّد|مزود|مجهز|تقنية|منافذ|طاقة|قدرة|جهد|مقبض|مؤشر|[0-9٠-٩]\s*(?:متر|سم|ساعة|بوصة|مل|لتر|جيجا|gb|mah|hz|w)/i.test(value)) seen.add(v);
+  }
+  for(const x of p.store_specs||p.specs||[]) add(x.label,x.value);
+  for(let line of desc.split(/\r?\n/)) {
+    line=line.replace(/^[ •*–✓✔▪◆-]+|[ •*–✓✔▪◆-]+$/g,'');
+    const m=line.match(/^([^:：|]{2,30})[:：|](.+)$/);
+    if(m) add(m[1],m[2]); else if(!line.endsWith(':')) add('',line);
+  }
+  return seen.size;
+}
+function specChoices(minimum) {
+  return [0,3,5,8].map(n=>`<option value="${n}" ${n===minimum?'selected':''}>${n?num(n)+' مواصفات فأكثر':'بدون حد أدنى'}</option>`).join('');
 }

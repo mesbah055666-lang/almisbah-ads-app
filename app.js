@@ -10,15 +10,43 @@ const num = n => Number(n || 0).toLocaleString('ar-SA');
 const DAYS = ['الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد'];
 const TPL = [['impact', 'صدمة', 'حماسي أزرق قوي'], ['studio', 'استوديو', 'فاتح وفخم'], ['neon', 'نيون', 'ليلي متوهج'], ['sale', 'تخفيضات', 'عروض صارخة'], ['magazine', 'مجلة', 'تحريري أنيق'], ['gallery', 'معرض', 'بطاقات تدور']];
 const tplName = k => k === 'compose' ? 'مُركّب من المكتبة' : (TPL.find(x => x[0] === k) || [k, k || '—'])[1];
-let LIBADS = null;
+let LIBADS = null, PALETTES = [];
 async function libAds() {     // full ad templates from the creative library (library/index.json in your repo)
   if (LIBADS) return LIBADS;
   try { const r = await fetch(`${API}${repoPath()}/contents/library/index.json?ref=main`, { headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github.raw' } });
-    LIBADS = r.ok ? (await r.json()).items.filter(x => x.type === 'ad' && !x.legacy) : []; } catch (e) { LIBADS = []; }
+    if(!r.ok) return [];
+    const items=(await r.json()).items;
+    PALETTES=items.filter(x=>x.type==='collection' && x.colors?.bg && !x.disabled);
+    LIBADS=items.filter(x=>x.type==='ad' && !x.legacy);
+  } catch { return []; }
   return LIBADS;
 }
 const STATUS = { new: ['جديد', ''], making: ['قيد التجهيز', 'warn'], ready: ['بانتظار موافقتك', 'warn'], approved: ['تمت الموافقة', 'ok'],
   publishing: ['جارٍ النشر', 'warn'], published: ['منشور', 'ok'], failed: ['تعذّر', 'bad'], skipped: ['فات موعده', 'bad'] };
+async function pickPalette() {
+  const result=sheet(`<b>مجموعة الألوان لهذا الإعلان</b>
+    <button class="btn" data-v="auto">تلقائي · يختار الاستوديو</button>
+    <b>اختيار يدوي</b><input type="search" id="paletteSearch" placeholder="ابحث باسم المجموعة">
+    <div id="paletteGrid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;overflow:auto;max-height:46dvh">جارٍ تحميل المجموعات…</div>
+    <button class="linkBtn" data-v="">إلغاء</button>`);
+  const grid=$('#paletteGrid'), input=$('#paletteSearch');
+  // Resolve the same sheet for dynamically loaded swatches.
+  const choose=grid.closest('.sheet').querySelector('[data-v="auto"]');
+  Promise.all([libAds(),settings()]).then(([,s])=>{
+    if(!grid.isConnected) return;
+    const off=new Set([...(s.collections_off||[]),...(s.lib_disabled||[])]);
+    const palettes=PALETTES.filter(c=>!off.has(c.id));
+    function draw() {
+      grid.innerHTML=palettes.filter(c=>c.name.toLowerCase().includes(input.value.trim().toLowerCase())).map(c=>{
+        const colors=['bg','acc','acc2','card','ink'].map(k=>c.colors[k]).filter(v=>/^#[a-f0-9]{6}$/i.test(v));
+        return `<button class="btn sec" data-palette="${esc(c.id)}" style="display:block;padding:8px;font-size:13px"><span style="display:flex;overflow:hidden;border-radius:9px;height:40px;margin-bottom:5px">${colors.map(v=>`<i style="flex:1;background:${v}"></i>`).join('')}</span>${esc(c.name)}</button>`;
+      }).join('') || 'لا توجد مجموعات مطابقة.';
+    }
+    grid.onclick=e=>{const b=e.target.closest('[data-palette]');if(b){choose.dataset.v=b.dataset.palette;choose.click();}};
+    input.oninput=draw;draw();
+  }).catch(()=>grid.textContent='تعذّر تحميل مجموعات الألوان، أعد المحاولة.');
+  return (await result)?.v;
+}
 const ACTION_AR = { voice_level:"تعديل مستوى المتحدثة", revoice: "تسجيل التعليق الصوتي", voices: 'تحديث قائمة الأصوات', add_text: 'إعلان من نص', diag: 'فحص الخدمات', lib_index: 'تحديث فهرس المكتبة', remix: 'تغيير الموسيقى', push_setup: 'تجهيز الإشعارات', push_test: 'إشعار تجريبي', oauth: 'إكمال الربط', sync: 'تحديث المنتجات من سلة', add_url: 'إعلان من رابط', make: 'إنشاء الإعلان', redo: 'إعادة إنشاء الإعلان', make_product: 'إنشاء إعلان لمنتج',
   prepare: 'تجهيز إعلان الموعد', publish: 'النشر على سناب', remind: 'تذكير', expire: 'موعد فائت', tick: 'فحص المواعيد', check: 'فحص المواعيد' };
 
@@ -246,7 +274,7 @@ async function watchJobs() {
       catch (e) { b.disabled = false; b.textContent = '✕'; toast('تعذّر الإلغاء: ' + e.message, 1); } });
     if (live.length || Date.now() - (+localStorage.getItem('misbah_kick') || 0) < 60e3) jobT = setTimeout(async () => { const was = !!$('#jobs .phase'); await watchJobs(); if (was && !$('#jobs .phase')) {
         CACHE.clear(); shopFiles.clear(); shopRefresh=true;
-        await caches.delete('misbah-shop-2').catch(()=>{});
+        await caches.delete('misbah-shop-3').catch(()=>{});
         if ($('#preview') && $('.stage').dataset.edited) return toast('انتهت العملية، احفظ تعديلات الصور قبل تحديث الصفحة');
         if ($('#adDock') && !$('#adDock').hidden) return toast('انتهت العملية. احفظ ترتيبك قبل تحديث الصفحة.');
         if ($('#tiles')) browse.y=window.scrollY;
@@ -453,7 +481,7 @@ async function adPage(aid) {
   on('redo', async () => {
     let pickT = 'auto';
     const LA = await libAds();
-    const shP = sheet('<b style="font-size:17px">إعادة إنشاء الإعلان</b><div class="mut small">القالب</div><input type="number" id="edition" min="1" max="1500000" step="1" placeholder="رقم تصميم استوديو المصباح من 1 إلى 1500000 (اختياري)" aria-label="رقم تصميم استوديو المصباح"><input type="search" id="findTemplate" placeholder="ابحث باسم القالب أو اللون أو الأسلوب" aria-label="بحث القوالب"><select id="rtpl"><option value="auto">تلقائي (تركيبة جديدة من المكتبة)</option><optgroup label="قوالب المكتبة">' + LA.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('') + '</optgroup><optgroup label="القوالب الأصلية">' + TPL.map(([k, n]) => `<option value="${k}">${n}</option>`).join('') + '</optgroup></select><textarea placeholder="ملاحظة (اختياري): مثلاً ركّز على مناسبته للأطفال، واجعل البداية أقوى"></textarea><div class="btns"><button class="btn sec" data-v="no">إلغاء</button><button class="btn" data-v="yes">إعادة إنشاء الإعلان</button></div>');
+    const shP = sheet('<b style="font-size:17px">إعادة إنشاء الإعلان</b><div class="mut small">القالب</div><input type="number" id="edition" min="1" max="1500000" step="1" placeholder="رقم تصميم استوديو المصباح من 1 إلى 1500000 (اختياري)" aria-label="رقم تصميم استوديو المصباح"><input type="search" id="findTemplate" placeholder="ابحث باسم القالب أو اللون أو الأسلوب" aria-label="بحث القوالب"><select id="rtpl"><option value="auto">تلقائي (تركيبة جديدة من المكتبة)</option><optgroup label="قوالب المكتبة">' + LA.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('') + '</optgroup><optgroup label="القوالب الأصلية · ألوان ثابتة">' + TPL.map(([k, n]) => `<option value="${k}">${n}</option>`).join('') + '</optgroup></select><textarea placeholder="ملاحظة (اختياري): مثلاً ركّز على مناسبته للأطفال، واجعل البداية أقوى"></textarea><div class="btns"><button class="btn sec" data-v="no">إلغاء</button><button class="btn" data-v="yes">إعادة إنشاء الإعلان</button></div>');
     const sel = $('#rtpl');
     const edition = $('#edition');
     const submit = sel.closest('.sheet').querySelector('[data-v="yes"]');
@@ -476,7 +504,10 @@ async function adPage(aid) {
       sel.value = pickT;
     };
     const r = await shP;
-    if (r && r.v === 'yes') { await dispatch('redo', aid, `template=${pickT} ${r.text}`.trim()); toast('جارٍ إعادة إنشاء الإعلان، وسيصلك إشعار عند الانتهاء'); }
+    if (r && r.v === 'yes') {
+      const palette=TPL.some(([k])=>k===pickT)?'auto':await pickPalette();
+      if(!palette) return;
+      await dispatch('redo', aid, `template=${pickT} collection=${palette} ${r.text}`.trim()); toast('جارٍ إعادة إنشاء الإعلان، وسيصلك إشعار عند الانتهاء'); }
   });
   if ($('#now') && needsReview) $('#now').textContent='وافق على الفيديو أولًا';
   if ($('#now')) $('#now').disabled = needsReview || !(['approved','ready'].includes(m.status) || (m.status==='failed' && m.failed_action==='publish'));
@@ -501,7 +532,7 @@ async function adPage(aid) {
 }
 const s0 = () => S || {};
 
-const browse = { query: '', category: '', filter: '', limit: 24, picked: new Set(), y: 0 };
+const browse = { minimum: 0, query: '', category: '', filter: '', limit: 24, picked: new Set(), y: 0 };
 const stock = p => p.status === 'sale' && (p.unlimited || Number(p.quantity) > 0);
 const priceTag = p => p.price == null ? 'السعر غير محدد' : num(p.price) + ' ر.س';
 function photos(p) {
@@ -541,6 +572,7 @@ async function productsPage(id) {
   const pending = new Set(list.ids);
   const chosen = new Set((s.categories || []).map(String));
   const products = Object.values(c.products);
+  for (const p of products) p.sallaCount=sallaDetails(p);
   const categories = new Map(c.categories.map(x => [String(x.id), x]));
   const groups = new Map();
   const paths = new Map();
@@ -575,6 +607,7 @@ async function productsPage(id) {
   paint(hero('متجر الإعلانات', num(products.length) + ' منتج من سلة' + (c.synced ? '  ·  آخر تحديث ' + new Date(c.synced).toLocaleDateString('ar-SA') : '')) + `
    <div id="jobs"></div>
    <div class="shopTools">
+    <label class="row"><b>مواصفات سلة</b><select class="grow" id="minSpecs">${specChoices(browse.minimum)}</select></label>
     <input type="text" id="find" placeholder="ابحث باسم المنتج أو رمزه…" value="${esc(browse.query)}">
     <div class="row"><select class="grow" id="category"><option value="">كل التصنيفات</option>${options.join('')}</select><button class="btn sec compact" id="sync">↻ تحديث سلة</button></div>
     <div class="rail">${[['','الكل'],['stock','المتوفر'],['fresh','بدون إعلان'],['missing','بدون صور سلة'],['list','قائمتي · '+num(pending.size)],['chosen','المحددة']].map(([v,t])=>`<button data-filter="${v}">${t}</button>`).join('')}</div>
@@ -609,7 +642,7 @@ async function productsPage(id) {
     const q = browse.query.trim().toLowerCase();
     const f = browse.filter;
     $$('[data-filter]').forEach(b => b.classList.toggle('active', b.dataset.filter === f));
-    results = products.filter(p => (!browse.category || paths.get(p.id).has(browse.category))
+    results = products.filter(p => p.sallaCount>=browse.minimum && (!browse.category || paths.get(p.id).has(browse.category))
       && (!q || [p.name,p.id,p.sku,p.brand].join(' ').toLowerCase().includes(q))
       && (!f || (f === 'stock' && stock(p)) || (f === 'fresh' && !p.last_ad && !p.last_made)
         || (f === 'missing' && !p.images?.length) || (f === 'list' && pending.has(p.id)) || (f === 'chosen' && picked.has(p.id))));
@@ -627,6 +660,7 @@ async function productsPage(id) {
         <div class="photo" ${p.images?.length ? 'data-image="'+esc(p.id)+'"':''}>${p.images?.length ? '<span class="loadingText">تحميل الصورة…</span><img hidden referrerpolicy="no-referrer" decoding="async" alt="">' : '<span>＋ أضف صورة للإعلان</span>'}
         <span class="chip ${stock(p)?'ok':'bad'}">${stock(p)?'متوفر':'غير متوفر'}</span></div>
         <b dir="auto">${esc(p.name)}</b><strong>${priceTag(p)}</strong>
+        ${p.sallaCount?'<small>مواصفات سلة · '+num(p.sallaCount)+'</small>':''}
         <small>${pending.has(p.id)?'✓ في القائمة':p.last_ad?'آخر نشر '+esc(p.last_ad.slice(0,10)):p.last_made?'تم التجهيز':'لم يُعلن عنه'}</small>
        </a>${f==='list'?'<button class="linkBtn" data-drop="'+esc(p.id)+'">إزالة من القائمة</button>':''}
       </article>`).join('') || '<p class="mut">لا توجد منتجات مطابقة. جرّب تغيير البحث أو التصنيف.</p>';
@@ -654,10 +688,12 @@ async function productsPage(id) {
   };
   let typing;
   $('#find').oninput = e => { browse.query = e.target.value; clearTimeout(typing); typing=setTimeout(()=>{if(e.target.isConnected) grid();},140); };
+  $('#minSpecs').onchange=e=>{browse.minimum=Number(e.target.value);grid();};
   $('#category').onchange = e => { browse.category = e.target.value; grid(); };
   $$('[data-filter]').forEach(b => b.onclick = () => {
     browse.filter = b.dataset.filter;
     if (['list','chosen',''].includes(browse.filter)) {
+      browse.minimum=0;$('#minSpecs').value='0';
       browse.query = $('#find').value = browse.category = $('#category').value = '';
     }
     grid();
@@ -668,7 +704,7 @@ async function productsPage(id) {
   $('#enqueue').onclick = async e => {
     e.target.disabled = true;
     try {
-      await queueProducts([...picked]); picked.clear(); browse.filter = 'list';
+      await queueProducts([...picked]); picked.clear(); browse.minimum=0; browse.filter = 'list';
       browse.query = browse.category = ''; await productsPage();
     } catch(err) { toast(err.message,1); } finally { e.target.disabled = false; }
   };
@@ -681,9 +717,10 @@ async function productsPage(id) {
   grid(false);
   window.scrollTo(0,browse.y); browse.y = 0;
   $('#addtext').onclick = async () => { const t = $('#adtext').value.trim(), im = $('#adimg').value.trim(); if (t.length < 3) return toast('يرجى كتابة نص الإعلان', 1); if (im && !/^https?:\/\//.test(im)) return toast('رابط الصورة غير صحيح', 1);
-    const arg = JSON.stringify({ text: t, image: im }); if (arg.length > 60000) return toast('النص طويل جداً', 1);
+    const palette=await pickPalette(); if(!palette) return;
+    const arg = JSON.stringify({ text: t, image: im, collection:palette==='auto'?null:palette }); if (arg.length > 60000) return toast('النص طويل جداً', 1);
     await dispatch('add_text', '', arg); $('#adtext').value = ''; $('#adimg').value = ''; toast('بدأ تجهيز الإعلان، وسيصلك إشعار عند الانتهاء'); };
-  $('#addurl').onclick = async () => { const u = $('#url').value.trim(); if (!/^https?:\/\//.test(u)) return toast('يرجى لصق رابط المنتج كاملاً', 1); await dispatch('add_url', '', u); $('#url').value = ''; toast('بدأ تجهيز الإعلان، وسيصلك إشعار عند الانتهاء'); };
+  $('#addurl').onclick = async () => { const u = $('#url').value.trim(); if (!/^https?:\/\//.test(u)) return toast('يرجى لصق رابط المنتج كاملاً', 1); const palette=await pickPalette(); if(!palette) return; await dispatch('add_url', '', 'collection='+palette+' '+u); $('#url').value = ''; toast('بدأ تجهيز الإعلان، وسيصلك إشعار عند الانتهاء'); };
   $('#sync').onclick = async () => {
     const cat = categories.get(browse.category);
     const r = await sheet(`<b>تحديث من سلة</b>
@@ -798,6 +835,8 @@ async function settingsPage() {
    </div>
    <h2>اختيار المنتجات</h2>
    <div class="card">
+    <label class="f">مواصفات سلة للاختيار التلقائي<select id="min_salla_specs">${specChoices(s.min_salla_specs||0)}</select></label>
+    <div class="mut small">يُحسب عدد التفاصيل المختلفة من وصف سلة وخانات المواصفات تقديريًا. نستبعد «جاهز» وحدها. المنتجات التي تضيفها يدويًا تظل في القائمة.</div>
     <b>الترتيب</b>${seg('order', s.order, [['rotate', 'بالترتيب'], ['random', 'عشوائي']])}
     <label class="f">عدم تكرار المنتج نفسه قبل (يوم)<input type="number" id="repeat_after_days" min="1" value="${esc(s.repeat_after_days || 30)}"></label>
     <div class="mut">يتم التحقق من المخزون قبل التجهيز وتجاوز المنتج النافد تلقائيًا.</div>
@@ -1127,6 +1166,7 @@ async function settingsPage() {
         x.lahajati_voice_ids=$('#lahajati_voice_ids').value.split(/[\s,،]+/).filter(Boolean);
         x.eleven_voice_ids=allVoices();
         x.eleven_rotation_ids=selectedVoices;
+        x.min_salla_specs=Number($('#min_salla_specs').value);
         x.frame_originals=$('#frame_originals').checked;
         const dv = ($('[name=dvoice]:checked') || {}).value; x.eleven_voice_id = dv && x.eleven_voice_ids.includes(dv) ? dv : (x.eleven_voice_ids.includes(s.eleven_voice_id) ? s.eleven_voice_id : x.eleven_voice_ids[0] || '');
         if ($$('[name=tamcat]').length) x.tamara_categories = $$('[name=tamcat]:checked').map(c => c.value);
@@ -1325,7 +1365,7 @@ async function productDetails(p, list, saved, custom, framed=false) {
     <div class="row"><b class="grow">${esc(p.name)}</b><strong>${priceTag(p)}</strong></div>
     <div class="mut">${esc([p.brand,p.sku].filter(Boolean).join(' · '))}</div>
     <button class="btn sec" id="refreshOne">↻ تحديث هذا المنتج من سلة</button>
-    <details><summary>تفاصيل المنتج والمواصفات</summary><p style="white-space:pre-line">${esc(p.description || p.subtitle || 'لا يوجد وصف')}</p>
+    <details><summary>تفاصيل المنتج والمواصفات · ${num(sallaDetails(p))}</summary><p style="white-space:pre-line">${esc(p.description || p.subtitle || 'لا يوجد وصف')}</p>
     ${(p.specs||[]).map(x=>`<p>${esc(x.label)} ${esc(x.value)}</p>`).join('')}
     ${/^https:\/\//.test(p.url)?`<a href="${esc(p.url)}" target="_blank" rel="noopener">فتح في المتجر ↗</a>`:''}</details>
    </section>
@@ -1578,6 +1618,6 @@ async function productDetails(p, list, saved, custom, framed=false) {
   action('#saveArt',save);
   action('#restore',async()=>{if(await ask('إزالة الاختيارات المحفوظة لهذا المنتج والعودة لصور سلة؟','استعادة')) {await putJSON(path,{frames:[]}); await productsPage(p.id);}});
   action('#single',async()=>{if(featuresDirty) await saveFeatures(); if(dirty) await save(); await queueProducts([p.id]); list.ids.push(p.id);});
-  action('#instant',async()=>{if(featuresDirty) await saveFeatures(); if(dirty) await save(); await dispatch('make_product',p.id);toast('بدأ التحقق من المخزون وتجهيز الإعلان');});
+  action('#instant',async()=>{const palette=await pickPalette();if(!palette)return;if(featuresDirty) await saveFeatures(); if(dirty) await save(); await dispatch('make_product',p.id,'collection='+palette);toast('بدأ التحقق من المخزون وتجهيز الإعلان');});
   selectPhoto(current);
 }

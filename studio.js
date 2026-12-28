@@ -685,11 +685,22 @@ async function tryInAd(it) {
   let products = [];
   try { const c = JSON.parse(await raw('data/catalog.json') || '{}'); products = Object.values(c.products || {}).slice(0, 300); } catch (e) { }
   if (!products.length) return toast('لا توجد منتجات متزامنة بعد. يرجى مزامنة المنتجات من سلة في التطبيق أولاً.', 1);
-  const r = await modal(`<h4>تجربة في إعلان حقيقي</h4><div class="hint" style="margin:0">سيصنع المحرك إعلاناً كاملاً ${it.type === 'ad' ? 'بهذا القالب' : 'يتضمن هذا العنصر'}، وستصلك إشعار عند جاهزيته خلال ٣ إلى ٥ دقائق.</div>
+  const policy=await getSettings().catch(()=>({}));
+  const off=new Set([...(policy.collections_off||[]),...(policy.lib_disabled||[])]);
+  const palettes=ofType('collection').filter(c=>!off.has(c.id) && c.colors?.bg);
+  const pending = modal(`<h4>تجربة في إعلان حقيقي</h4><div class="hint" style="margin:0">سيصنع المحرك إعلاناً كاملاً ${it.type === 'ad' ? 'بهذا القالب' : 'يتضمن هذا العنصر'}، وستصلك إشعار عند جاهزيته خلال ٣ إلى ٥ دقائق.</div>
+    ${it.legacy||it.type==='collection'?'':`<label class="f">مجموعة الألوان<select id="onePalette"><option value="auto">تلقائي</option>${palettes.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></label><div id="oneStrip" style="display:flex;border-radius:12px;overflow:hidden"></div>`}
     <label class="f">المنتج<select id="pid">${products.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
     <div class="row"><button class="btn" data-v="yes">إنشاء الإعلان</button><button class="btn sec" data-v="no">إلغاء</button></div>`);
+  const select=$('#onePalette');
+  if(select) select.onchange=()=>{
+    const c=palettes.find(x=>x.id===select.value);
+    $('#oneStrip').innerHTML=c?paletteStrips(c).map(v=>`<i style="background:${v};flex:1;height:36px"></i>`).join(''):'';
+  };
+  const r=await pending;
   if (!r || r.v !== 'yes') return;
-  try { await dispatch('make_product', r.pid, it.type === 'ad' ? `template=${it.id}` : `part=${it.id}`); toast('بدأ إنشاء الإعلان، وسيصلك إشعار عند الانتهاء.'); } catch (e) { toast(e.message, 1); }
+  const pin=it.type==='collection'?`collection=${it.id}`:`collection=${r.onePalette||'auto'} ${it.type==='ad'?'template':'part'}=${it.id}`;
+  try { await dispatch('make_product', r.pid, pin); toast('بدأ إنشاء الإعلان، وسيصلك إشعار عند الانتهاء.'); } catch (e) { toast(e.message, 1); }
 }
 
 // ------------------------------------------------------------------ الاستيراد والتصدير
