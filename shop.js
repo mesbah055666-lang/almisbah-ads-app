@@ -237,7 +237,7 @@ function segment(canvas) {
   });
 }
 
-async function removeBackdrop(canvas, smart) {
+async function removeBackdrop(canvas, smart, progress) {
   const ctx=canvas.getContext('2d'), w=canvas.width, h=canvas.height;
   const pixels=ctx.getImageData(0,0,w,h), d=pixels.data;
   const count=w*h;
@@ -248,7 +248,7 @@ async function removeBackdrop(canvas, smart) {
   const [r,g,b]=[0,1,2].map(k=>med(edge.map(i=>d[4*i+k])));
   const distance=i=>Math.max(Math.abs(d[4*i]-r),Math.abs(d[4*i+1]-g),Math.abs(d[4*i+2]-b));
   const plain=edge.filter(i=>distance(i)<18 || d[4*i+3]<16).length>edge.length*.8;
-  const mask=smart ? await segment(canvas) : null;
+  let mask=null, clean=false, usable=false;
   const alpha=new Uint8ClampedArray(count);
   alpha.fill(255);
   if (plain) {
@@ -270,13 +270,21 @@ async function removeBackdrop(canvas, smart) {
       if(i>=w) visit(i-w);
       if(i<count-w) visit(i+w);
     }
+    // A uniform studio border and a plausible foreground need no model download.
+    usable=n>count*.025 && n<count*.975;
+    clean = n>count*.08 && n<count*.95 && edge.every(i=>distance(i)<12);
   } else if(!smart) throw Error('الخلفية متعددة الألوان، جرّب القص الذكي');
+  if(smart && !clean) {
+    progress?.('جارٍ تشغيل نموذج القص…',true);
+    mask=await segment(canvas);
+    try { localStorage.setItem('misbah-ai-used','1'); } catch {}
+  }
   // Preserve a second device, accessories and light surfaces when the model
   // favours only the front screen on a studio backdrop.
   let left=w,top=h,right=-1,bottom=-1,kept=0,contrast=0,lost=0;
-  for(let i=0;i<count;i++){
+  if(mask && plain) for(let i=0;i<count;i++){
     const j=i*4+3;
-    if(mask && d[j]>128 && distance(i)>48){
+    if(d[j]>128 && distance(i)>48){
       contrast++;
       if(mask[j]<64) lost++;
     }
@@ -287,7 +295,7 @@ async function removeBackdrop(canvas, smart) {
     // Keep a studio background transparent even if the low-resolution mask bleeds past its edge.
     // Never punch holes in highlights enclosed by the frame of a screen.
     // Only pixels connected to the external backdrop may become transparent.
-    const a=plain ? (protect || !mask || alpha[i]===255 ? alpha[i] : Math.min(alpha[i],mask[j])) : mask[j];
+    const a=plain && (usable || !mask) ? (protect || !mask || alpha[i]===255 ? alpha[i] : Math.min(alpha[i],mask[j])) : mask[j];
     d[j]=Math.min(d[j],a);
     if(d[j]>80){
       const x=i%w,y=(i/w)|0;
@@ -359,8 +367,8 @@ function transparentBackground(canvas) {
 // Serialise requests to the single inference worker even if the user moves
 // between products while a previous mask is still computing.
 let inference=Promise.resolve();
-function aiBackdrop(canvas,active) {
-  const next=inference.then(()=>active()?removeBackdrop(canvas,true):null);
+function aiBackdrop(canvas,active,progress) {
+  const next=inference.then(()=>active()?removeBackdrop(canvas,true,progress):null);
   inference=next.catch(()=>{});
   return next;
 }
@@ -381,6 +389,30 @@ async function maskCache(src, output) {
   } catch { /* private browsing or storage quota */ }
 }
 
+// Keep every source pixel inside a white mat with a blue gradient rim.
+function framePhoto(canvas) {
+  const out=document.createElement('canvas');
+  const pad=Math.max(10,Math.round(Math.max(canvas.width,canvas.height)*.05));
+  out.width=canvas.width+2*pad;
+  out.height=canvas.height+2*pad;
+  const ctx=out.getContext('2d');
+  const rim=ctx.createLinearGradient(0,0,out.width,out.height);
+  rim.addColorStop(0,'#3120ff');
+  rim.addColorStop(.55,'#51dafa');
+  rim.addColorStop(1,'#172071');
+  function layer(inset,fill) {
+    ctx.beginPath();
+    if(ctx.roundRect) ctx.roundRect(inset,inset,out.width-2*inset,out.height-2*inset,pad-inset);
+    else ctx.rect(inset,inset,out.width-2*inset,out.height-2*inset);
+    ctx.fillStyle=fill;
+    ctx.fill();
+  }
+  layer(0,rim);
+  layer(Math.round(pad*.24),'#f8faff');
+  ctx.drawImage(canvas,pad,pad);
+  return out.toDataURL('image/webp',.95);
+}
+
 async function preparePhoto(item, mode, active, progress) {
   if (mode==='smart' && !item.smart && !item.transparent)
     item.smart=await maskCache(item.src);
@@ -392,10 +424,14 @@ async function preparePhoto(item, mode, active, progress) {
     item.original=canvas.toDataURL('image/webp',.97);
   }
   if(mode==='original' || item.transparent) return mode;
+  if(mode==='framed') {
+    item.framed=framePhoto(canvas);
+    return mode;
+  }
   if(mode==='smart') {
     progress('جارٍ القص الذكي…');
     try {
-      const result=await aiBackdrop(canvas,active);
+      const result=await aiBackdrop(canvas,active,progress);
       if(!result || !active()) return mode;
       item.smart=result.toDataURL('image/webp',.97);
       maskCache(item.src,item.smart);
@@ -405,8 +441,14 @@ async function preparePhoto(item, mode, active, progress) {
       progress('جارٍ تجربة القص السريع…');
     }
   }
-  item.auto=(await removeBackdrop(canvas,false)).toDataURL('image/webp',.97);
-  return 'auto';
+  try {
+    item.auto=(await removeBackdrop(canvas,false)).toDataURL('image/webp',.97);
+    return 'auto';
+  } catch (err) {
+    if(mode!=='smart') throw err;
+    item.framed=framePhoto(canvas);
+    return 'framed';
+  }
 }
 
 function parseFeatures(text) {

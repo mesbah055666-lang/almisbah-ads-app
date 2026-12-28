@@ -210,7 +210,7 @@ async function resolveRecipe(rec) {
   plan.transitions = await Promise.all((rec.transitions || []).slice(0, 4).map(o => get(o, 'transition')));
   plan.fonts = {};
   for (const k of ['head', 'body']) { const f = await get((rec.fonts || {})[k], 'font'); if (f && f.faces) plan.fonts[k] = { family: f.family, faces: f.faces.map(x => ({ ...x, src: RAW() + x.src })) }; }
-  plan.palette = { ...(rec.palette || {}) }; plan.palette.ink = (plan.bg && plan.bg.ink) || rec.ink || '#ffffff';
+  plan.palette = { ...(rec.palette || {}) }; plan.palette.ink = (plan.bg && plan.bg.ink) || rec.ink || plan.palette.ink || '#ffffff';
   plan.assets = {}; plan.icon_keys = [];
   for (const e of [...ofType('icon'), ...ofType('graphic')].slice(0, 400)) { const it = await loadItem(e.id); if (it && it.svg) plan.assets[it.id] = it.svg; if (it && it.keywords) plan.icon_keys.push([it.id, it.keywords]); }
   for (const r of ROLES) if (!plan.scenes[r].scene) { const any = ofType('scene').find(x => (x.roles || []).includes(r)); if (any) plan.scenes[r].scene = await loadItem(any.id); }

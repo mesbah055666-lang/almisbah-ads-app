@@ -1250,6 +1250,7 @@ async function productDetails(p, list, saved, custom) {
     <div class="mut" id="distribution"></div>
     <div id="cropHint" class="mut" aria-live="polite"></div>
     <div class="row extraActions"><button id="retryPhoto" class="linkBtn" hidden>إعادة المحاولة</button>
+      <button class="linkBtn" id="framePhoto">إطار أزرق</button>
       <button class="linkBtn" id="smart">تجربة قص ذكي</button>
       <label class="linkBtn">＋ رفع صورة<input hidden type="file" accept="image/*" id="upload"></label></div>
     <div class="btns" id="manualPhotos"><button class="btn" id="primary">اجعلها الرئيسية</button><button class="btn sec" id="secondary">إضافة ثانوية</button></div>
@@ -1347,9 +1348,10 @@ async function productDetails(p, list, saved, custom) {
     $('#compare').hidden=saving || omitted || keep || !current || current.transparent || !shown;
     $('#compare').textContent=mode==='original'?'عرض نتيجة القص':'مقارنة بالأصل';
     $('#smart').hidden=saving || omitted || keep || !current || current.transparent || working || !shown;
+    $('#framePhoto').hidden=$('#smart').hidden || mode==='framed' || (mode==='saved' && current?.saved?.cut==='frame');
     $('#smart').textContent=mode==='smart'?'تجربة قص سريع':'قص ذكي ✦';
     $('#previewLabel').textContent=!current?'لا توجد صورة':working?'تجهيز المعاينة…':!shown?'الأصل فقط':current.transparent?'شفافة من سلة' :
-      mode==='original'?'الصورة الأصلية':mode==='saved'?'الصورة المعتمدة':mode==='smart'?'نتيجة القص الذكي':'نتيجة القص السريع';
+      mode==='framed' || (mode==='saved' && current.saved.cut==='frame')?'الصورة بإطار أزرق':mode==='original'?'الصورة الأصلية':mode==='saved'?'الصورة المعتمدة':mode==='smart'?'نتيجة القص الذكي':'نتيجة القص السريع';
     if(current?.transparent && !/^https:/.test(current.src)) $('#previewLabel').textContent='صورة شفافة';
     if(omitted || keep) $('#previewLabel').textContent=omitted?'مستبعدة من الإعلان':'الأصل بدون قص';
   }
@@ -1371,25 +1373,25 @@ async function productDetails(p, list, saved, custom) {
     try {
       if(mode!=='saved') {
         const active=()=>seq===sequence && preview.isConnected;
-        const result=await preparePhoto(x,mode,active,msg=>{
+        const result=await preparePhoto(x,mode,active,(msg,loadingModel)=>{
           if(!active()) return;
           imageState.textContent=msg;
-          if(!localStorage.getItem('misbah-ai-used')) hint.textContent='أول استخدام يحمّل نموذج القص على جهازك (حوالي ١٥ م.ب).';
+          if(loadingModel && !localStorage.getItem('misbah-ai-used')) hint.textContent='أول استخدام يحمّل نموذج القص على جهازك (حوالي ١٥ م.ب).';
         });
         if(!active()) return;
         mode=result;
-        if(mode==='smart' && x.smart) localStorage.setItem('misbah-ai-used','1');
       }
       if(seq!==sequence || !preview.isConnected) return;
       const image=mode==='saved'?x.saved.image:x.transparent?x.original:x[mode];
-      const cut=mode==='saved'?x.saved.cut:x.transparent || mode==='original'?false:image===x.smart?'ai':true;
+      const cut=mode==='saved'?x.saved.cut:x.transparent || mode==='original'?false:mode==='framed'?'frame':image===x.smart?'ai':true;
       preview.src=image;
       await preview.decode();
       if(seq!==sequence || !preview.isConnected) return;
       shown={src:x.src,image,cut};
+      if(automatic && mode==='framed' && !x.saved) x.saved={...shown};
       imageState.hidden=true;
       preview.hidden=false;
-      hint.textContent=omit?'لن تظهر هذه الصورة في الإعلان.':keep?'ستُستخدم الصورة كاملة بخلفيتها.':x.transparent?'الخلفية شفافة من البداية، ما تحتاج قص.':mode==='original'?'هذه الصورة قبل القص.':mode==='saved'?'هذه النسخة المحفوظة للإعلان.':'اختر دور الصورة ثم احفظها لاستخدامها في الإعلان.';
+      hint.textContent=omit?'لن تظهر هذه الصورة في الإعلان.':keep?'ستُستخدم الصورة كاملة بخلفيتها.':x.transparent?'الخلفية شفافة من البداية، ما تحتاج قص.':mode==='framed'?'حافظنا على الصورة كاملة داخل إطار. يمكنك مقارنتها بالأصل أو تجربة القص الذكي.':mode==='original'?'هذه الصورة قبل القص.':mode==='saved'?'هذه النسخة المحفوظة للإعلان.':'اختر دور الصورة ثم احفظها لاستخدامها في الإعلان.';
     } catch(err) {
       if(seq!==sequence || !preview.isConnected) return;
       imageState.hidden=true;
@@ -1418,9 +1420,11 @@ async function productDetails(p, list, saved, custom) {
     current.previous=mode;
     selectPhoto(current,'original');
   };
-  $('#smart').onclick=async()=>{
+  $('#smart').onclick=()=>changeTreatment(mode==='smart'?'auto':'smart');
+  $('#framePhoto').onclick=()=>changeTreatment('framed');
+  async function changeTreatment(treatment){
     const x=current;
-    await selectPhoto(x,mode==='smart'?'auto':'smart');
+    await selectPhoto(x,treatment);
     if(automatic && current===x && shown && shown.cut) {
       x.saved={...shown};
       dirty=true;draw();
@@ -1494,7 +1498,7 @@ async function productDetails(p, list, saved, custom) {
           const type=await preparePhoto(x,keep?'original':'smart',()=>preview.isConnected,()=>{});
           const image=keep||x.transparent?x.original:x[type];
           if(!image) throw Error('تعذّر تجهيز الصورة '+num(index+1)+'، استبعدها أو أعد المحاولة');
-          frame={image,cut:keep||x.transparent?false:type==='smart'?'ai':true};
+          frame={image,cut:keep||x.transparent?false:type==='framed'?'frame':type==='smart'?'ai':true};
         }
         frames.push({image:frame.image,src:x.src===frame.image?null:x.src,cut:frame.cut});
       }
